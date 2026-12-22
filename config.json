@@ -346,11 +346,11 @@
     "maxAttempts": 0
   },
   "server": {
-    "_comment": "host = play.bananasmp.net (CONFIRMED by the owner as their Banana SMP server), port 25565. The user plays on Java 26.3, but published Mineflayer supports up to 26.1; Banana SMP accepts older clients (1.21-26.3), so the bot connects as 26.1. If that is rejected, try \"1.21.11\" or false (auto-detect). auth: \"microsoft\" for a paid account, \"offline\" for a cracked/offline-mode server.",
+    "_comment": "host = play.bananasmp.net (CONFIRMED by the owner as their Banana SMP server), port 25565. The user plays on Java 26.3, but published Mineflayer supports up to 1.21.4; Banana SMP accepts older clients (1.21-26.3), so the bot connects as 1.21.4. If that is rejected, try \"1.21.11\" or false (auto-detect). auth: \"microsoft\" for a paid account, \"offline\" for a cracked/offline-mode server.",
     "auth": "offline",
     "host": "play.bananasmp.net",
     "port": 25565,
-    "version": "26.1"
+    "version": "1.21.4"
   },
   "serverAuth": {
     "_comment": "In-game register/login on every join/reconnect. FIRST TIME ONLY: /register <password> <password> (space between the two passwords) -> server takes bot STRAIGHT TO LOBBY, NO /login that session; bot then does compass/Server Selector -> Survival promptly. LATER JOINS: /login <password> -> lobby. /login is sent only if a login prompt actually appears. CONFIRMED prompt: \"AUTH » Login using /login <password>. You have 3 attempts\" with ~30s bossbar countdown, so login is sent IMMEDIATELY when prompted, once as fallback if no prompt within promptWaitMs (5s); register/login each at most once per session. Failure message matching failureRegex stops everything - no retrying attempts - disconnects, 5-minute reconnect retries. Auth success detected by lobby side signals after register OR login: compass in inventory, teleport/respawn into lobby, or Server Selector GUI opening (successRegex too; failure always wins). Password ONLY from MC_SERVER_PASSWORD env var (Render dashboard; never in this file, GitHub, or chat). {password} replaced at runtime.",
