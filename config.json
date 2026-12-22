@@ -21,7 +21,7 @@
   "bot": {
     "_comment": "username: bot account name (offline) or Microsoft account email/username (microsoft). Never put any password here: Microsoft login uses a device-code flow, and the in-game register/login password comes only from the MC_SERVER_PASSWORD env var.",
     "profilesFolder": ".auth-cache",
-    "username": "marzia"
+    "username": "marzia_poro"
   },
   "chests": {
     "_comment": "The owner's 56 double chests, in RING order (coordinates provided by the owner): deposit fills them serially in this order, a full chest moves to the next, wrapping from the last back to the first; only when ALL chests are full does the bot AFK at home and periodically recheck for freed space. Deposit is by shift-clicking each bone stack in the open Large Chest window so everything moves together (depositMethod \"shift-click\", with container.deposit as fallback). Chests are set into the flat floor (chest Y=276, floor Y=277); the bot looks straight at each chest before opening it.",
