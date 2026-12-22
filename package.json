@@ -1,0 +1,19 @@
+{
+  "dependencies": {
+    "mineflayer": "^4.20.0",
+    "mineflayer-pathfinder": "^2.4.5",
+    "vec3": "^0.1.10"
+  },
+  "description": "Configurable Minecraft Java Edition farm bot: buys bone, deposits it into chests in order, AFKs when out of money.",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "src/bot.js",
+  "name": "minecraft-farm-bot",
+  "private": true,
+  "scripts": {
+    "check": "node --check src/bot.js && node -e \"for (const f of ['config.json','config.example.json']) { JSON.parse(require('fs').readFileSync(f,'utf8')); console.log(f+' OK'); }\"",
+    "start": "node src/bot.js"
+  },
+  "version": "1.0.0"
+}
