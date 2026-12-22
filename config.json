@@ -22,7 +22,7 @@
     "_comment": "username: bot account name (offline). In-game login password: MC_SERVER_PASSWORD env var if set, otherwise serverAuth.password in config.json.",
     "profilesFolder": ".auth-cache",
     "username": "gdghghuebggbg",
-    "version": "26.1"
+    "version": "1.21.4"
   },
   "chests": {
     "_comment": "The owner's 56 double chests, in RING order (coordinates provided by the owner): deposit fills them serially in this order, a full chest moves to the next, wrapping from the last back to the first; only when ALL chests are full does the bot AFK at home and periodically recheck for freed space. Deposit is by shift-clicking each bone stack in the open Large Chest window so everything moves together (depositMethod \"shift-click\", with container.deposit as fallback). Chests are set into the flat floor (chest Y=276, floor Y=277); the bot looks straight at each chest before opening it.",
@@ -346,11 +346,11 @@
     "maxAttempts": 0
   },
   "server": {
-    "_comment": "play.bananasmp.net:25565, offline/cracked, version 26.1. Exact workflow: connect -> /login immediately (login only, never /register) -> lobby -> /server survival immediately (no compass) -> walk a few blocks forward/back once if outside farm -> wait for whitelisted TP -> farm work.",
+    "_comment": "play.bananasmp.net:25565, offline/cracked, version 1.21.4. Exact workflow: connect -> /login immediately (login only, never /register) -> lobby -> /server survival immediately (no compass) -> walk a few blocks forward/back once if outside farm -> wait for whitelisted TP -> farm work.",
     "auth": "offline",
     "host": "play.bananasmp.net",
     "port": 25565,
-    "version": "26.1"
+    "version": "1.21.4"
   },
   "serverAuth": {
     "_comment": "LOGIN ONLY: immediately on login prompt send /login <password> (fallback within promptWaitMs=3s; max 2 attempts; failure message stops; password never logged; server chat logged during auth with password redacted). /register is NEVER sent. Login success -> lobby.",
