@@ -1,8 +1,6 @@
-# Render Blueprint: free web service kept awake by UptimeRobot pings to /health.
-# The filled-in config.json is committed in the owner's PRIVATE repo and
-# contains the in-game password (serverAuth.password fallback). Setting
-# MC_SERVER_PASSWORD in the Render dashboard overrides it; delete it there
-# to use the config value. Keep the repo private.
+# Render: free web service, kept awake by UptimeRobot pings to /health.
+# config.json (private repo) contains the login password.
+# MC_SERVER_PASSWORD in the dashboard, if set, overrides it.
 services:
   - type: web
     name: minecraft-farm-bot
@@ -14,7 +12,3 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
-      # Optional in-game password override. If set it wins over
-      # serverAuth.password in config.json; delete it to use the config value.
-      - key: MC_SERVER_PASSWORD
-        sync: false
