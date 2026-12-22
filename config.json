@@ -1,0 +1,458 @@
+{
+  "_comment": "FINAL filled-in config for Banana SMP (all owner inputs collected). This exact file ships as config.json and IS committed to GitHub - it contains NO password or secret. The only secret is the MC_SERVER_PASSWORD env var, set only in the Render dashboard (never GitHub, never chat). config.example.json is kept identical to config.json as a reference copy; edit config.json, then copy it over config.example.json to keep them in sync. Keys starting with _ are comments and are ignored.",
+  "area": {
+    "_comment": "The farm box the bot must be inside before it works; these bounds are still required even though the home/AFK spot is auto-recorded (see \"home\"). Join flow: first time register -> lobby directly (no login); later joins login -> lobby -> right-click compass -> click Survival in the menu -> Survival lobby -> whitelisted TP -> farm. No buying/depositing/balance checks/pathfinding happen until it is inside this box. afkPosition is the fallback AFK spot used before a home site is recorded; if a TP lands it just outside the box but within entryToleranceBlocks of the AFK/home 1 spot, it walks in instead of waiting. All chest/AFK coordinates must be inside the box.",
+    "afkLookPitch": 0,
+    "afkLookYaw": 0,
+    "afkPosition": {
+      "x": 1183,
+      "y": 277,
+      "z": -8422
+    },
+    "maxX": 1198,
+    "maxY": 277,
+    "maxZ": -8400,
+    "minX": 1169,
+    "minY": 276,
+    "minZ": -8433,
+    "entryToleranceBlocks": 64,
+    "waitingPollMs": 2000
+  },
+  "bot": {
+    "_comment": "username: bot account name (offline) or Microsoft account email/username (microsoft). Never put any password here: Microsoft login uses a device-code flow, and the in-game register/login password comes only from the MC_SERVER_PASSWORD env var.",
+    "profilesFolder": ".auth-cache",
+    "username": "marzia_poro"
+  },
+  "chests": {
+    "_comment": "The owner's 56 double chests, in RING order (coordinates provided by the owner): deposit fills them serially in this order, a full chest moves to the next, wrapping from the last back to the first; only when ALL chests are full does the bot AFK at home and periodically recheck for freed space. Deposit is by shift-clicking each bone stack in the open Large Chest window so everything moves together (depositMethod \"shift-click\", with container.deposit as fallback). Chests are set into the flat floor (chest Y=276, floor Y=277); the bot looks straight at each chest before opening it.",
+    "positions": [
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8432
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8431
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8430
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8429
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8428
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8427
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8426
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8424
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8423
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8422
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8421
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8420
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8419
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8418
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8416
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8415
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8414
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8413
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8412
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8411
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8410
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8408
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8407
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8406
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8405
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8404
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8403
+      },
+      {
+        "x": 1196,
+        "y": 276,
+        "z": -8402
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8401
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8402
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8403
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8404
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8405
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8406
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8408
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8409
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8410
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8411
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8412
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8413
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8414
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8416
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8417
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8418
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8419
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8420
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8421
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8422
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8424
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8425
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8426
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8427
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8428
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8429
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8430
+      },
+      {
+        "x": 1170,
+        "y": 276,
+        "z": -8432
+      }
+    ],
+    "reachRange": 3,
+    "depositMethod": "shift-click",
+    "shiftClickDelayMs": 150
+  },
+  "item": {
+    "_comment": "Confirmed: bone, $25 per bone in in-game money. The bot does NOT check the balance normally: it tries to buy shop.targetStacks (36) stacks, and only if buying fails does it run /balance and buy as many stacks as affordable (one stack = 64 x $25 = $1600). buyQuantityPerCycle null/0 = full target; a positive number caps bones bought per cycle.",
+    "name": "bone",
+    "estimatedPricePerItem": 25,
+    "minimumBalanceReserve": 0,
+    "buyQuantityPerCycle": null
+  },
+  "inventory": {
+    "_comment": "STRICT bone-only inventory (owner-confirmed): the compass exists ONLY in the lobby and never travels into the Survival world, so nothing is kept. keepCompass is false and keepItems is empty: anything that is not bone - compass included, if it ever appears at the farm - is thrown away. The check runs every cycle, before buying and before depositing, so all 36 slots hold bone stacks (full 36 stacks per trip).",
+    "dropNonItemItems": true,
+    "keepCompass": false,
+    "keepItems": [],
+    "dropDelayMs": 400,
+    "moveAwayAfterDrop": true
+  },
+  "movement": {
+    "_comment": "Walk only, NEVER sprint: sprinting drains hunger and the bot cannot be fed inside its loop. movement.allowSprinting must stay false - the bot refuses to start if it is true, pathfinder sprinting is disabled, and a guard clears any sprint control state.",
+    "allowSprinting": false
+  },
+  "money": {
+    "_comment": "Balance is checked ONLY when buying fails (never normally). Confirmed reply: \"$ Your Balance: $490,464.31\" - balanceRegex captures the amount (commas/decimals) in group 1. Other players top the bot up with the normal /pay <player> <amount> command (the bot itself never pays); no \"money received\" chat message is needed, so paymentReceivedRegex stays empty and is ignored. When the bot cannot buy any more it immediately goes to the AFK coordinate (area.afkPosition: 1183, 277, -8422) and stands there, checking /balance every recheckIntervalMs (300000 = 5 minutes). It resumes work only when the balance is ABOVE afkResumeBalance (60000; a full 36-stack buy costs 57600). At or below 60000, or if the balance cannot be read, it stays AFK and retries on the next 5-minute cycle - that loop never breaks. A purchase that fails despite a balance above 60000 is treated as a shop/other error: back off and retry, not AFK forever.",
+    "balanceCommand": "/balance",
+    "balanceRegex": "Your Balance:\\s*\\$?([0-9][0-9,]*(?:\\.[0-9]+)?)",
+    "balanceTimeoutMs": 8000,
+    "paymentReceivedRegex": "",
+    "recheckIntervalMs": 300000,
+    "afkResumeBalance": 60000
+  },
+  "reconnect": {
+    "_comment": "Fixed delay between reconnects: after any disconnect/kick/server restart the bot waits fixedDelayMs (default 300000 = 5 minutes) and reconnects, re-running register/login. maxAttempts 0 = keep trying forever.",
+    "enabled": true,
+    "fixedDelayMs": 300000,
+    "maxAttempts": 0
+  },
+  "server": {
+    "_comment": "host = play.bananasmp.net (CONFIRMED by the owner as their Banana SMP server), port 25565. The user plays on Java 26.3, but published Mineflayer supports up to 26.1; Banana SMP accepts older clients (1.21-26.3), so the bot connects as 26.1. If that is rejected, try \"1.21.11\" or false (auto-detect). auth: \"microsoft\" for a paid account, \"offline\" for a cracked/offline-mode server.",
+    "auth": "offline",
+    "host": "play.bananasmp.net",
+    "port": 25565,
+    "version": "26.1"
+  },
+  "serverAuth": {
+    "_comment": "In-game register/login on every join/reconnect. FIRST TIME ONLY: /register <password> <password> (space between the two passwords) -> server takes bot STRAIGHT TO LOBBY, NO /login that session; bot then does compass/Server Selector -> Survival promptly. LATER JOINS: /login <password> -> lobby. /login is sent only if a login prompt actually appears. CONFIRMED prompt: \"AUTH » Login using /login <password>. You have 3 attempts\" with ~30s bossbar countdown, so login is sent IMMEDIATELY when prompted, once as fallback if no prompt within promptWaitMs (5s); register/login each at most once per session. Failure message matching failureRegex stops everything - no retrying attempts - disconnects, 5-minute reconnect retries. Auth success detected by lobby side signals after register OR login: compass in inventory, teleport/respawn into lobby, or Server Selector GUI opening (successRegex too; failure always wins). Password ONLY from MC_SERVER_PASSWORD env var (Render dashboard; never in this file, GitHub, or chat). {password} replaced at runtime.",
+    "enabled": true,
+    "registerCommand": "/register {password} {password}",
+    "loginCommand": "/login {password}",
+    "registerPromptRegex": "/register|please register|register (with|using|by)|not registered|create (an )?account",
+    "loginPromptRegex": "login using /login|/login|please log ?in|log ?in (with|using|by)|you (must|need to) log ?in",
+    "successRegex": "logged in|login successful|successfully logged|welcome back|already logged in",
+    "failureRegex": "wrong password|incorrect password|invalid password|password (is )?incorrect|login failed|failed to log ?in|registration failed|failed to register|attempts? (left|remaining)",
+    "promptWaitMs": 5000,
+    "loginTimeoutMs": 25000
+  },
+  "lobby": {
+    "_comment": "Lobby -> Survival lobby. CONFIRMED flow: after login the bot is in the lobby with a compass in hotbar slot 0. The \"Server Selector\" GUI may AUTO-OPEN on lobby arrival; if it is already open the bot clicks the SURVIVAL item in that window directly, otherwise it equips and right-clicks the compass to open it - either way it clicks Survival exactly once (no double-clicking). The SURVIVAL item is a grass block at slot 12 (2nd option; row 2, column 4), display name \"SURVIVAL\", lore \"Selector\" / \"Season: #3\" / \"CLICK to Join\"; clicking it lands the bot in the Survival lobby to wait for a whitelisted TP. menuItemTextRegex is the PRIMARY match (case-insensitive, colour codes stripped); menuSlot 12 is only a fallback. If the compass/menu/Survival item is not found, the bot logs what it saw, stays waiting, and retries after retryCooldownMs. Skipped while already inside the farm.",
+    "method": "compass",
+    "itemName": "compass",
+    "menuItemTextRegex": "survival",
+    "menuSlot": 12,
+    "command": "",
+    "openTimeoutMs": 10000,
+    "clickDelayMs": 800,
+    "retryCooldownMs": 60000,
+    "delayMs": 3000
+  },
+  "home": {
+    "_comment": "Home setup happens exactly ONCE: the first time a whitelisted TP brings the bot to the farm, that spot becomes its home/AFK spot (recorded in state.json) and setHomeCommand (/sethome 1) is sent once there. There is NO home return command: after that first setup, every reconnect goes login -> lobby -> compass/Server Selector -> Survival and the bot automatically spawns at the farm because its last location persists. returnCommand therefore stays empty/disabled (validation refuses a non-empty value, so /home can never be sent). If it ever spawns outside the farm area (first run, or something moved it), it waits for a whitelisted TP. IMPORTANT for Render: after the first successful setup, set setupComplete to true in config.json and redeploy.",
+    "autoSetFromFirstTp": true,
+    "setHomeCommand": "/sethome 1",
+    "returnCommand": "",
+    "setupComplete": false
+  },
+  "shop": {
+    "_comment": "CONFIRMED shop flow (owner screenshots): /shop -> \"Shop | Menu\" -> click \"MOB DROPS\" category (rotten flesh, lore \"Category / CLICK to Browse\") -> \"Shop | Mob Drops\" -> click Bone (first item, lore \"Buy Price: 25 / CLICK to Buy\") -> \"Buying Bone\" GUI -> click the chest icon \"Buy More\" -> \"Buy stacks of Bone\" GUI -> click the 36-stacks option (options are 1,2,3 / 4,5,6 / 7,8,9 and 36 stacks) -> inventory fills with 36 stacks of bone. guiSteps are the navigation clicks, found by display-name/lore text (colour codes stripped, case-insensitive; a step's slot overrides the scan). A stack option is found by item count and/or name/lore containing the number; stackOptionSlots maps a stack count to a fallback slot if needed. The bot tries 36 stacks WITHOUT checking the balance; only if buying fails does it run /balance and combine smaller stack options (e.g. 31 = 9+9+9+4, reopening the shop per click) to buy as many stacks as affordable. flow \"legacy-clicks\" restores the old repeated-click behaviour (clickMode/clickStrategy/guiSlots). method \"command\" sends buyCommand instead.",
+    "method": "gui",
+    "openCommand": "/shop",
+    "buyCommand": "",
+    "flow": "stacks",
+    "guiSteps": [
+      {
+        "textRegex": "mob drops"
+      },
+      {
+        "textRegex": "^bone\\b"
+      },
+      {
+        "textRegex": "buy more"
+      }
+    ],
+    "stackOptions": [
+      36,
+      9,
+      8,
+      7,
+      6,
+      5,
+      4,
+      3,
+      2,
+      1
+    ],
+    "stackOptionSlots": {},
+    "guiSlots": [],
+    "targetStacks": 36,
+    "stackSize": 64,
+    "clickMode": "left",
+    "mouseButton": null,
+    "clickModeNumber": null,
+    "clickStrategy": "until-target",
+    "clicksPerCycle": 1,
+    "maxClicksPerCycle": 2500,
+    "maxShopOpensPerCycle": 25,
+    "maxConsecutiveClickFailures": 3,
+    "guiClickDelayMs": 250,
+    "guiStepDelayMs": 600,
+    "purchaseVerifyMs": 1500,
+    "purchaseTimeoutMs": 10000,
+    "maxConsecutiveFailures": 3,
+    "logEveryClicks": 100
+  },
+  "teleport": {
+    "_comment": "Only LX_Style and emranigs' TP requests are accepted. CONFIRMED request chat text: \"TELEPORT: The player LX_Style wants you to teleport to them! [Accept] [Deny]\" (requestRegex group 1 captures the name; older Essentials-style wordings are alternates in group 2). They run /tpahere marzia_poro from the farm; the bot replies /tpaccept <player>, then clicks the green lime shulker box named \"ACCEPT REQUEST\" (lore \"Teleport\" / \"CLICK to Accept\", about slot 14) in the \"Confirm Request\" GUI and waits 5-6s for the transfer. SECURITY: that GUI is clicked ONLY if it opens within acceptGui.openTimeoutMs of a WHITELISTED request; a Confirm Request GUI with no such pending request is closed and logged, never clicked. If no GUI opens in time, the command-only accept is assumed to have worked. A whitelisted person at the farm must TP the bot in for the first setup, or it will wait in the Survival lobby.",
+    "acceptCommand": "/tpaccept {player}",
+    "requestRegex": "The player ([A-Za-z0-9_]{3,16}) wants you to teleport to them|^([A-Za-z0-9_]{3,16}) (?:has requested (?:to teleport|that you teleport)|wants to teleport|sent you a teleport request)",
+    "acceptGui": {
+      "enabled": true,
+      "itemTextRegex": "accept request",
+      "itemName": "lime_shulker_box",
+      "slot": 14,
+      "openTimeoutMs": 10000,
+      "transferWaitMs": 6000
+    },
+    "whitelist": [
+      "LX_Style",
+      "emranigs"
+    ]
+  },
+  "timing": {
+    "_comment": "The work loop never stops on its own (there is deliberately no maxCycles): errors are caught, backed off (errorBackoffMs doubling up to maxErrorBackoffMs), and the loop resumes from a fresh inventory/chest re-check. Stuck pathfinding times out after pathTimeoutMs and retries. All chests full = AFK at home, then periodic ring recheck for freed space.",
+    "cycleDelayMs": 1000,
+    "pathTimeoutMs": 60000,
+    "errorBackoffMs": 5000,
+    "maxErrorBackoffMs": 60000
+  }
+}
