@@ -355,8 +355,8 @@
   "serverAuth": {
     "_comment": "LOGIN ONLY: immediately on login prompt send /login <password> (fallback within promptWaitMs=3s; max 2 attempts; failure message stops; password never logged; server chat logged during auth with password redacted). /register is NEVER sent. Login success -> lobby.",
     "enabled": true,
-    "password": "",
-    "loginCommand": "/login <password>",
+    "password": "1000",
+    "loginCommand": "/login {password}",
     "loginPromptRegex": "login using /login|/login|please log ?in|log ?in (with|using|by)|you (must|need to) log ?in",
     "successRegex": "logged in|login successful|successfully logged|welcome back|already logged in",
     "failureRegex": "wrong password|incorrect password|invalid password|password (is )?(incorrect|wrong|invalid)|login failed|failed to log ?in|(incorrect|invalid) (login|credentials)",
