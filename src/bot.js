@@ -2,6 +2,19 @@
 /*
  * Minecraft farm bot (Java Edition, Mineflayer).
  *
+ * EXACT WORKFLOW (nothing else):
+ *  1. Connect to play.bananasmp.net (offline, gdghghuebggbg, 1.21.4).
+ *  2. Immediately on the login prompt (fallback within 3s), send
+ *     /login <password> - login only, never /register.
+ *  3. On login success, the bot is in the lobby.
+ *  4. Immediately (<=1s) send /server survival - no compass.
+ *     On Survival arrival outside the farm, walk a few blocks
+ *     forward once, then STAND STILL waiting for TP.
+ *  5. In Survival, wait only for a whitelisted TP
+ *     (LX_Style/emranigs); accept it and click the confirm GUI.
+ *  6. On farm arrival, start coordinate-based work (bone shop,
+ *     chest ring, AFK loop).
+ *
  * One job: buy `item.name` (default: bone, $25 each) from the server
  * shop (/shop -> "Mob Drops" category -> Bone -> "Buy More" -> the
  * 36-stacks option), deposit it into chests in a configured ring
@@ -20,12 +33,13 @@
  *
  * Safety:
  *  - Refuses to connect while host/username are still placeholders.
- *  - The in-game register/login password comes from the
+ *  - The in-game login password comes from the
  *    MC_SERVER_PASSWORD env var if set; otherwise it falls back to
  *    serverAuth.password in config.json (owner's choice: the GitHub
  *    repo is private). The env var always wins. The password value
  *    itself is never logged and never exposed on the health endpoint.
- *  - On every (re)connect it registers/logs in (AuthMe-style), then
+ *  - On every (re)connect it logs in ONLY (account already
+ *    registered; /register is never sent), then
  *    goes lobby -> "/server survival" -> Survival. First time
  *    only, it then waits in the Survival lobby for a whitelisted TP
  *    to the farm and sends "/sethome 1" (home.setHomeCommand) exactly
@@ -142,7 +156,8 @@ function deepMerge(base, override) {
 }
 
 // Defaults for the two behaviours the owner asked for explicitly:
-// AuthMe-style register/login on every join, and a fixed 5-minute
+// Login-only auth on every join (account already registered;
+// /register is never sent), and a fixed 5-minute
 // reconnect loop (server restarts). Config files may override these.
 const DEFAULTS = {
   area: {
@@ -154,9 +169,7 @@ const DEFAULTS = {
   serverAuth: {
     enabled: true,
     password: '', // fallback only; MC_SERVER_PASSWORD env var wins if set
-    registerCommand: '/register {password} {password}',
     loginCommand: '/login {password}',
-    registerPromptRegex: '/register|please register|register (with|using|by)|not registered|create (an )?account',
     // Exact Banana SMP prompt (from owner screenshot):
     //   "AUTH » Login using /login <password>. You have 3 attempts"
     // with a bossbar countdown ("You have 24 seconds left to log in"),
@@ -165,16 +178,24 @@ const DEFAULTS = {
     // wait short, and never burn attempts retrying (see failureRegex).
     loginPromptRegex: 'login using /login|/login|please log ?in|log ?in (with|using|by)|you (must|need to) log ?in',
     successRegex: 'logged in|login successful|successfully logged|welcome back|already logged in',
-    // A failed login/register message means the password may be wrong.
+    // A failed login message means the password may be wrong.
     // With only 3 attempts, STOP: send nothing more this session and
     // disconnect so the 5-minute reconnect cycle retries cleanly,
-    // instead of spamming attempts and risking a lock/ban. (Must not
-    // match the initial "You have 3 attempts" prompt.)
-    failureRegex: 'wrong password|incorrect password|invalid password|password (is )?incorrect|login failed|failed to log ?in|registration failed|failed to register|attempts? (left|remaining)',
-    promptWaitMs: 5000, // fallback login if no prompt seen; beats the ~30s deadline
-    // First registration goes straight to the lobby (no /login that
-    // session); /login is only sent when a login prompt appears.
-    loginTimeoutMs: 45000, // lobby-signal poll window after login sent
+    // instead of spamming attempts and risking a lock/ban.
+    // Deliberately does NOT match attempt-count wording on its own
+    // ("You have 3 attempts", "2 attempts left/remaining"): the server
+    // repeats that in prompts/reminders, and matching it caused a
+    // false "rejected" stop. A real rejection names the problem
+    // (wrong/incorrect/invalid password, login failed, ...). Prompt
+    // messages are additionally exempted in handleAuthMessage unless
+    // they explicitly say the password was wrong.
+    failureRegex: 'wrong password|incorrect password|invalid password|password (is )?(incorrect|wrong|invalid)|login failed|failed to log ?in|(incorrect|invalid) (login|credentials)',
+    promptWaitMs: 3000, // fallback login if no prompt seen within 3s
+    // LOGIN ONLY: the account is already registered, so there is no
+    // register command/prompt handling at all and /register is never
+    // sent. A register prompt, if one somehow appears, is logged and
+    // answered with /login only.
+    loginTimeoutMs: 30000, // max lobby-signal poll window after login sent
   },
   // Lobby -> Survival: COMMAND ONLY (owner-confirmed). After real
   // login success the bot sends lobby.enterCommand ("/server
@@ -188,10 +209,10 @@ const DEFAULTS = {
   lobby: {
     enterCommand: '/server survival',
     commandAttempts: 3, // sends per navigation round before giving up
-    commandWaitMs: 7000, // wait for teleport after each send (5-8s)
-    retryDelayMs: 3000, // spacing between command retries
-    retryCooldownMs: 10000, // min gap between failed navigation rounds
-    delayMs: 1000, // pause after login/respawn before navigating
+    commandWaitMs: 4000, // max wait for teleport after each send
+    retryDelayMs: 1000, // short spacing between command retries
+    retryCooldownMs: 3000, // short gap between failed navigation rounds
+    delayMs: 500, // <=1s pause after login/respawn before navigating
   },
   // Home setup happens exactly once: the first time a whitelisted TP
   // brings the bot to the farm, that spot is recorded (state.json),
@@ -403,6 +424,10 @@ function loadConfig() {
     delete config.inventory.keepCompass;
   }
   if (config.serverAuth && typeof config.serverAuth === 'object') {
+    // Login only: strip any register settings from older configs so
+    // /register can never be sent.
+    delete config.serverAuth.registerCommand;
+    delete config.serverAuth.registerPromptRegex;
     delete config.serverAuth.postLoginCommand;
     delete config.serverAuth.postLoginCooldownMs;
     delete config.serverAuth.postLoginDelayMs;
@@ -410,6 +435,18 @@ function loadConfig() {
 
   config = deepMerge(DEFAULTS, config);
 
+  // Enforce the exact workflow timings even if an older config has
+  // slower values: login fallback <=3s, lobby delay <=1s, and short
+  // /server survival retry spacing. Commands are fixed to login-only
+  // and /server survival (no register, no compass navigation).
+  config.serverAuth.loginCommand = '/login {password}';
+  config.serverAuth.promptWaitMs = Math.min(config.serverAuth.promptWaitMs ?? 3000, 3000);
+  config.serverAuth.loginTimeoutMs = Math.min(config.serverAuth.loginTimeoutMs ?? 30000, 30000);
+  config.lobby.enterCommand = '/server survival';
+  config.lobby.delayMs = Math.min(config.lobby.delayMs ?? 500, 1000);
+  config.lobby.commandWaitMs = Math.min(config.lobby.commandWaitMs ?? 4000, 4000);
+  config.lobby.retryDelayMs = Math.min(config.lobby.retryDelayMs ?? 1000, 1000);
+  config.lobby.retryCooldownMs = Math.min(config.lobby.retryCooldownMs ?? 3000, 3000);
 
   return config;
 }
@@ -620,7 +657,7 @@ function validateConfig(config) {
     errors.push('movement.allowSprinting must stay false - the bot walks only and must never sprint (sprinting drains hunger and it cannot be fed inside its loop).');
   }
 
-  // In-game register/login (AuthMe-style). Password: MC_SERVER_PASSWORD
+  // In-game login only (account already registered). Password: MC_SERVER_PASSWORD
   // env var wins; serverAuth.password in config.json is the fallback
   // (private repo). Either source is fine; neither is an error.
   if (serverAuth.password !== undefined &&
@@ -631,7 +668,6 @@ function validateConfig(config) {
     if (!resolveServerPassword(config).password) {
       errors.push('serverAuth is enabled but no password is available - set MC_SERVER_PASSWORD in the Render dashboard or serverAuth.password in config.json. Refusing to connect.');
     }
-    if (!serverAuth.registerCommand) errors.push('serverAuth.registerCommand is missing.');
     if (!serverAuth.loginCommand) errors.push('serverAuth.loginCommand is missing.');
     for (const [label, value] of [
       ['serverAuth.promptWaitMs', serverAuth.promptWaitMs],
@@ -642,7 +678,6 @@ function validateConfig(config) {
       }
     }
     for (const [label, pattern] of [
-      ['serverAuth.registerPromptRegex', serverAuth.registerPromptRegex],
       ['serverAuth.loginPromptRegex', serverAuth.loginPromptRegex],
       ['serverAuth.successRegex', serverAuth.successRegex],
       ['serverAuth.failureRegex', serverAuth.failureRegex],
@@ -708,7 +743,8 @@ async function runBot(config) {
     `host="${config.server.host}:${config.server.port || 25565}" version="${config.server.version}" ` +
     '(from config.json; env overrides are ignored)');
   log('Account type: OFFLINE / cracked Java Edition (auth="offline", no Microsoft login). ' +
-    'Workflow: registered account, login-only (/login on login prompt -> lobby; /register only if a register prompt appears); then "/server survival" -> Survival promptly.');
+    'Exact workflow: connect -> /login immediately (login only, never /register) -> lobby -> ' +
+    '/server survival immediately (no compass) -> walk a few blocks forward once -> stand still -> wait for whitelisted TP -> farm work.');
   const bot = mineflayer.createBot({
     host: config.server.host,
     port: config.server.port || 25565,
@@ -773,6 +809,11 @@ async function runBot(config) {
   const acceptItemRegex = acceptGuiCfg.itemTextRegex
     ? new RegExp(acceptGuiCfg.itemTextRegex, 'i') : null;
   let pendingTpAccept = null; // { id, player, expiresAt, timer }
+  let tpTransferInProgress = false; // movement cancels TP: freeze until farm landing/transfer end
+  function standStill() {
+    try { bot.pathfinder.setGoal(null); } catch { /* ignore */ }
+    try { bot.clearControlStates(); } catch { /* ignore */ }
+  }
   let tpAcceptSeq = 0;
   let tpAcceptGuiBusy = false;
 
@@ -822,6 +863,9 @@ async function runBot(config) {
     }
     if (tpAcceptGuiBusy) return;
     tpAcceptGuiBusy = true;
+    tpTransferInProgress = true;
+    standStill();
+    log('Confirm Request GUI: standing completely still (no movement) during TP accept/transfer.');
     // Consume the pending accept exactly once, whatever happens next.
     pendingTpAccept = null;
     clearTimeout(pending.timer);
@@ -839,17 +883,25 @@ async function runBot(config) {
         const seen = menuSlots.map((i) => menuItemText(i)).filter(Boolean);
         log(`Confirm Request GUI for ${pending.player}: no ACCEPT REQUEST item found. Items seen: ${seen.join(' | ') || '(none readable)'} - closing it and staying in waiting-tp; ask them to resend the TP request.`);
         try { if (bot.currentWindow === window) bot.closeWindow(window); } catch { /* ignore */ }
+        tpTransferInProgress = false;
+        standStill();
         return;
       }
       const item = window.slots[slot];
       log(`Confirm Request GUI for whitelisted ${pending.player}: clicking ACCEPT REQUEST at slot ${slot} ("${menuItemText(item).split('\n')[0].slice(0, 80)}").`);
+      standStill();
       await bot.clickWindow(slot, 0, 0);
+      standStill();
       const waitMs = acceptGuiCfg.transferWaitMs ?? 6000;
       log(`Waiting ${Math.round(waitMs / 1000)}s for the teleport transfer...`);
       await sleep(waitMs);
+      standStill();
+      tpTransferInProgress = false;
       if (wakeUp) wakeUp(); // let the farm-area gate re-check promptly
       log('TP transfer wait finished; farm-area gate will confirm arrival (still waiting-tp if it did not land inside).');
     } catch (err) {
+      tpTransferInProgress = false;
+      standStill();
       log(`Confirm Request GUI handling failed (${err.message}); staying in waiting-tp, loop continues.`);
       try { if (bot.currentWindow === window) bot.closeWindow(window); } catch { /* ignore */ }
     } finally {
@@ -879,13 +931,18 @@ async function runBot(config) {
       const timer = setTimeout(() => {
         if (pendingTpAccept && pendingTpAccept.id === id) {
           pendingTpAccept = null;
+          tpTransferInProgress = false;
+          standStill();
           log(`No Confirm Request GUI opened within ${Math.round(openTimeoutMs / 1000)}s after /tpaccept ${player}; assuming the command-only accept worked and continuing to wait for the farm area.`);
         }
       }, openTimeoutMs);
       pendingTpAccept = { id, player, expiresAt: Date.now() + openTimeoutMs, timer };
     }
-    log(`Accepting TP request from whitelisted player ${player}.`);
+    tpTransferInProgress = true;
+    standStill();
+    log(`Accepting TP request from whitelisted player ${player}; standing completely still (movement would cancel TP).`);
     bot.chat(fillTemplate(config.teleport.acceptCommand, { player }));
+    standStill();
     if (acceptGuiEnabled) {
       // In case the GUI was already open before /tpaccept was sent.
       setTimeout(() => {
@@ -898,31 +955,82 @@ async function runBot(config) {
     }
   }
 
-  // ---- in-game register/login (AuthMe-style), on EVERY (re)connect ----
+  // ---- in-game login ONLY (already registered), EVERY (re)connect ----
   // Password from env var if set, else config.json fallback; the value
   // is never logged and never exposed on the health endpoint.
   const authCfg = config.serverAuth || {};
   const resolvedPassword = resolveServerPassword(config);
   const serverPassword = resolvedPassword.password;
-  if (resolvedPassword.source === 'config') {
+  // Always state WHICH source supplied the password (never the value),
+  // so a stale env var overriding config.json is visible in the logs.
+  if (resolvedPassword.source === 'env') {
+    log('In-game password source: MC_SERVER_PASSWORD env var (value hidden); serverAuth.password in config.json is ignored.');
+  } else if (resolvedPassword.source === 'config') {
+    log('In-game password source: config.json serverAuth.password (value hidden); MC_SERVER_PASSWORD env var is not set.');
     log('WARNING: in-game password loaded from config.json (serverAuth.password) because MC_SERVER_PASSWORD is not set. Keep the GitHub repo private; setting MC_SERVER_PASSWORD in Render overrides it.');
+  } else {
+    log('In-game password source: NONE - neither MC_SERVER_PASSWORD env var nor serverAuth.password in config.json is set.');
+  }
+
+  // Redact anything secret before a server message reaches the logs:
+  // the exact password value wherever it appears, plus any
+  // "/login <...>" command echo (and any "/register ..." echo). The login
+  // command the bot itself sends is never logged (only "Sending login
+  // command (password hidden)").
+  // Redact BOTH possible password values (env and config), whichever
+  // one is active, so neither can ever reach the logs.
+  const secretValues = [serverPassword,
+    process.env.MC_SERVER_PASSWORD,
+    authCfg.password].filter((v) => typeof v === 'string' && v);
+  function redactForLog(text) {
+    let out = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+    for (const secret of secretValues) {
+      out = out.split(secret).join('[password hidden]');
+    }
+    out = out.replace(/\/register\s+\S+(?:\s+\S+)?/gi, '/register [hidden]')
+      .replace(/\/login\s+\S+/gi, '/login [hidden]');
+    if (out.length > 500) out = `${out.slice(0, 500)}...`;
+    return out;
+  }
+
+  // Diagnostics: log EVERY server chat/system message during the auth
+  // phase (until login completes or is rejected), so the exact server
+  // wording behind any failure is visible. After auth, keep logging
+  // but rate-limited (max 20/minute) so public chat cannot flood logs.
+  let chatLogWindowStart = 0;
+  let chatLogCount = 0;
+  let chatLogSuppressed = 0;
+  function logServerChat(message) {
+    const inAuthPhase = authEnabled && !auth.done;
+    if (!inAuthPhase) {
+      const now = Date.now();
+      if (now - chatLogWindowStart >= 60000) {
+        if (chatLogSuppressed > 0) {
+          log(`Server chat: (${chatLogSuppressed} further message(s) suppressed by rate limit in the last minute)`);
+        }
+        chatLogWindowStart = now;
+        chatLogCount = 0;
+        chatLogSuppressed = 0;
+      }
+      if (chatLogCount >= 20) { chatLogSuppressed += 1; return; }
+      chatLogCount += 1;
+    }
+    log(`Server chat: ${redactForLog(message)}`);
   }
   const authEnabled = authCfg.enabled !== false;
-  const registerPromptRegex = authCfg.registerPromptRegex ? new RegExp(authCfg.registerPromptRegex, 'i') : null;
+  // Detection ONLY, for logging: if a register prompt somehow appears
+  // it is logged and answered with /login - /register is never sent.
+  const registerPromptSeenRegex = /\/register|please register|not registered|create (an )?account/i;
   const loginPromptRegex = authCfg.loginPromptRegex ? new RegExp(authCfg.loginPromptRegex, 'i') : null;
   const authSuccessRegex = authCfg.successRegex ? new RegExp(authCfg.successRegex, 'i') : null;
   const authFailureRegex = authCfg.failureRegex ? new RegExp(authCfg.failureRegex, 'i') : null;
-  // First registration goes straight to the lobby (no login);
-  // /login is sent only if a login prompt actually appears.
-  const registerSuccessRegex = /successfully registered|registered successfully|registration successful|account (was )?created/i;
 
   const auth = {
     done: !authEnabled,
-    failed: false, // server rejected register/login: stop, never retry attempts
-    sentRegister: false,
+    failed: false, // server rejected login: stop, never retry attempts
     sentLogin: false,
-    registerSentAt: 0,
     loginSentAt: 0,
+    registerPromptLogged: false,
     teleportSeenAt: 0,
     loginAttempts: 0,
     resolve: null,
@@ -938,22 +1046,21 @@ async function runBot(config) {
     auth.resolve(true);
   }
 
-  function sendAuthCommand(kind) {
-    // Once per prompt type per session, sent IMMEDIATELY (the server
-    // gives only ~30s and 3 attempts, so no artificial delay): the
-    // once-per-type flags are what stop a repeating prompt from ever
-    // making the bot spam register/login or burn attempts.
+  function sendLoginCommand() {
+    // LOGIN ONLY - /register is never sent (account already
+    // registered). Sent IMMEDIATELY on prompt (the server gives only
+    // ~30s and 3 attempts, so no artificial delay). Normally once;
+    // ONE retry is allowed only if the server clearly re-asks with a
+    // login prompt >=5s later and no failure message arrived
+    // (server allows 3 attempts; we use at most 2).
     if (auth.done || auth.failed) return;
-    if (kind === 'register' && (auth.sentRegister || auth.sentLogin)) return;
-    // Login: normally once. ONE retry is allowed only if the server
-    // clearly re-asks with a login prompt >=10s later and no failure
-    // message arrived (server allows 3 attempts; we use at most 2).
-    if (kind === 'login' && auth.sentLogin && auth.loginAttempts >= 2) return;
-    const template = kind === 'register' ? authCfg.registerCommand : authCfg.loginCommand;
+    if (auth.sentLogin && auth.loginAttempts >= 2) return;
+    const template = authCfg.loginCommand;
     if (!template || !serverPassword) return;
-    if (kind === 'register') { auth.sentRegister = true; auth.registerSentAt = Date.now(); }
-    else { auth.sentLogin = true; auth.loginSentAt = Date.now(); auth.loginAttempts += 1; }
-    log(`Sending ${kind} command (password hidden)${kind === 'login' ? `, attempt ${auth.loginAttempts}/2` : ''}.`);
+    auth.sentLogin = true;
+    auth.loginSentAt = Date.now();
+    auth.loginAttempts += 1;
+    log(`Sending login command (password hidden), attempt ${auth.loginAttempts}/2.`);
     // Exact format "/login <actualpassword>" WITHOUT angle brackets:
     // the < > in the server prompt are placeholders, never typed.
     // Defensively strip brackets around the placeholder and collapse
@@ -961,11 +1068,7 @@ async function runBot(config) {
     const cleanTemplate = template.replace(/<\s*\{password\}\s*>/g, '{password}').replace(/\s+/g, ' ').trim();
     try { bot.chat(fillTemplate(cleanTemplate, { password: serverPassword })); }
     catch { /* not fully connected yet; fallback/timeout will handle it */ }
-    if (kind === 'register') {
-      log('Registration sent; first time goes straight to the lobby - no login will be sent unless a login prompt appears.');
-    }
   }
-
   // Lobby-compass PRESENCE is only a login-success / still-in-lobby
   // signal. The compass is never equipped, right-clicked, or used.
   function hasLobbyCompass() {
@@ -977,17 +1080,16 @@ async function runBot(config) {
   // to tell whether "/server survival" actually moved the bot.
   let relocationSeq = 0;
 
-  // Auth-success side signals: FIRST registration takes the bot
-  // straight to the lobby (NO /login that session), and later
-  // /login does the same; there may be NO success chat message.
-  // So once register OR login has actually been sent, a lobby
+  // Auth-success side signals: /login takes the bot to the lobby;
+  // there may be NO success chat message.
+  // So once login has actually been sent, a lobby
   // compass appearing in inventory (presence only - it is never
   // equipped or clicked), a success message, or spawning inside the
   // farm proves we reached the lobby. Then "/server survival" is
   // sent promptly.
   function noteAuthSideSignal(how, strong = true) {
     if (!authEnabled || auth.done || auth.failed) return;
-    if (!auth.sentRegister && !auth.sentLogin) return;
+    if (!auth.sentLogin) return;
     if (strong) { markAuthDone(how); return; }
     // WEAK signal (forcedMove/respawn): the auth limbo itself
     // teleports the bot the instant /login is sent, BEFORE the
@@ -999,7 +1101,7 @@ async function runBot(config) {
     // polling for the lobby compass / success message.
     if (!auth.teleportSeenAt) {
       auth.teleportSeenAt = Date.now();
-      log(`Teleport seen after register/login (${how}); waiting for lobby compass/success signal before treating login as complete.`);
+      log(`Teleport seen after login (${how}); waiting for lobby compass/success signal before treating login as complete.`);
     }
     if (hasLobbyCompass()) markAuthDone('lobby compass present after teleport');
     else if (typeof insideFarmArea === 'function' && insideFarmArea()) markAuthDone('spawned inside farm area after teleport');
@@ -1007,39 +1109,49 @@ async function runBot(config) {
 
   function handleAuthMessage(message) {
     if (!authEnabled || auth.done || auth.failed) return;
-    // Never log the raw message here: prompts/replies are generic, but
-    // chat around login could echo sensitive text.
-    if (authFailureRegex && (auth.sentLogin || auth.sentRegister) &&
-        authFailureRegex.test(message)) {
+    // The message itself is logged (redacted) by logServerChat before
+    // this runs; here we additionally name the exact matched text.
+    const failureMatch = (authFailureRegex && auth.sentLogin)
+      ? message.match(authFailureRegex) : null;
+    // Prompt exemption: a (repeated) login prompt or reminder
+    // is NOT a rejection, even if its wording brushes the failure
+    // regex, unless it explicitly says the password was wrong. This
+    // stops e.g. a re-sent "Login using /login <password>. You have
+    // 3 attempts" reminder from killing the session.
+    const looksLikePrompt = !!((loginPromptRegex && loginPromptRegex.test(message)) ||
+      registerPromptSeenRegex.test(message));
+    const explicitWrongPassword =
+      /(wrong|incorrect|invalid) password|password (is )?(incorrect|wrong|invalid)/i.test(message);
+    if (failureMatch && !(looksLikePrompt && !explicitWrongPassword)) {
       // Wrong-password style failure. Only 3 attempts exist, so do NOT
       // retry: disconnect and let the 5-minute reconnect cycle try a
       // fresh session. Check the configured password if this repeats.
       auth.failed = true;
-        log('Server rejected the register/login attempt. Not retrying (only 3 attempts allowed); disconnecting so the reconnect loop retries. If this repeats, check the configured password (MC_SERVER_PASSWORD env var, else serverAuth.password in config.json).');
+      log(`Server rejected the login attempt. Matched failure text: "${redactForLog(failureMatch[0])}" in server message: "${redactForLog(message)}"`);
+      log('Not retrying (only 3 attempts allowed); disconnecting so the reconnect loop retries. If this repeats, check the configured password (MC_SERVER_PASSWORD env var, else serverAuth.password in config.json).');
       auth.resolve(false);
       return;
     }
-    if (registerSuccessRegex.test(message) && auth.sentRegister && !auth.sentLogin) {
-      // First registration: server takes bot straight to lobby.
-      // Do NOT send /login; lobby side signals mark auth done.
-      // If a login prompt still appears, it is handled below.
-      log('Registration accepted; waiting for lobby (no login needed first time).');
-      return;
-    }
     if (authSuccessRegex && authSuccessRegex.test(message) &&
-        (auth.sentLogin || auth.sentRegister || /already logged in/i.test(message))) {
+        (auth.sentLogin || /already logged in/i.test(message))) {
       markAuthDone('success message');
       return;
     }
-    if (!auth.sentLogin && registerPromptRegex && registerPromptRegex.test(message)) {
-      sendAuthCommand('register');
+    if (registerPromptSeenRegex.test(message)) {
+      // Account is already registered: NEVER send /register. Log it
+      // (once) and answer with /login only.
+      if (!auth.registerPromptLogged) {
+        auth.registerPromptLogged = true;
+        log('Register prompt seen, but the account is already registered - NOT registering; sending /login only.');
+      }
+      if (!auth.sentLogin) sendLoginCommand();
       return;
     }
     if (loginPromptRegex && loginPromptRegex.test(message)) {
-      if (!auth.sentLogin) sendAuthCommand('login');
-      else if (auth.loginAttempts < 2 && Date.now() - auth.loginSentAt >= 10000) {
-        log('Server re-asked for login 10s+ after first attempt with no failure message; retrying login once.');
-        sendAuthCommand('login');
+      if (!auth.sentLogin) sendLoginCommand();
+      else if (auth.loginAttempts < 2 && Date.now() - auth.loginSentAt >= 5000) {
+        log('Server re-asked for login 5s+ after first attempt with no failure message; retrying login once.');
+        sendLoginCommand();
       }
     }
   }
@@ -1048,30 +1160,30 @@ async function runBot(config) {
   // timeout -> quit so the 5-minute reconnect loop retries cleanly.
   async function waitForServerAuth() {
     if (auth.done) return true;
-    setStatus('connecting', 'waiting for register/login');
+    setStatus('connecting', 'waiting for login');
     const promptTimer = setTimeout(() => {
-      if (alive() && !auth.done && !auth.failed && !auth.sentRegister && !auth.sentLogin) {
-        log('No register/login prompt seen; sending login once as fallback.');
-        sendAuthCommand('login');
+      if (alive() && !auth.done && !auth.failed && !auth.sentLogin) {
+        log('No login prompt seen; sending login once as fallback.');
+        sendLoginCommand();
       }
-    }, authCfg.promptWaitMs ?? 5000);
-    // Poll for the lobby compass appearing after register OR login
+    }, Math.min(authCfg.promptWaitMs ?? 3000, 3000));
+    // Poll for the lobby compass appearing after login
     // was sent (presence is a login-success signal only; the compass
-    // is never equipped/clicked). 1s grace avoids mistaking a
+    // is never equipped/clicked). 250ms grace avoids mistaking a
     // pre-auth compass for success.
     const compassTimer = setInterval(() => {
       try {
         if (!alive() || auth.done || auth.failed) return;
-        const sentAt = Math.max(auth.registerSentAt || 0, auth.loginSentAt || 0);
-        if (!sentAt || Date.now() - sentAt < 1000) return;
+        const sentAt = auth.loginSentAt || 0;
+        if (!sentAt || Date.now() - sentAt < 250) return;
         if (hasLobbyCompass()) {
           noteAuthSideSignal('lobby compass appeared in inventory');
         } else if (typeof insideFarmArea === 'function' && insideFarmArea()) {
           noteAuthSideSignal('inside farm area');
         }
       } catch { /* inventory not ready yet; keep polling */ }
-    }, 500);
-    const timeoutMs = authCfg.loginTimeoutMs ?? 25000;
+    }, 250);
+    const timeoutMs = Math.min(authCfg.loginTimeoutMs ?? 30000, 30000);
     const result = await Promise.race([
       auth.promise,
       sleep(timeoutMs).then(() => false),
@@ -1090,6 +1202,7 @@ async function runBot(config) {
 
   // ---- chat listeners: auth prompts, balance replies, TP ----
   bot.on('messagestr', (message) => {
+    logServerChat(message); // every message in auth phase; rate-limited after
     handleAuthMessage(message);
     if (authEnabled && !auth.done) return; // nothing else until logged in
     if (balanceWaiter && balanceRegex) {
@@ -1130,19 +1243,20 @@ async function runBot(config) {
   // "/server survival" lobby navigation, and wait for a whitelisted TP again.
   function onRelocated(how) {
     relocationSeq += 1;
-    // A respawn/teleport into the lobby after register OR login
+    // A respawn/teleport into the lobby after login
     // was sent is an auth-success side signal (first registration
     // goes straight to the lobby, no login needed).
-    if (how === 'respawn') noteAuthSideSignal('respawn/teleport after register/login', false);
+    if (how === 'respawn') noteAuthSideSignal('respawn/teleport after login', false);
     log(`Bot relocated (${how}); work pauses until it is back inside the farm area.`);
     try { bot.pathfinder.setGoal(null); } catch { /* ignore */ }
     try { bot.clearControlStates(); } catch { /* ignore */ }
     if (wakeUp) wakeUp();
+    if (how === 'respawn' || how === 'death') survivalEntryWalkDone = false;
     if (how === 'respawn') {
       lobbyNavSucceededAt = 0; // back in a lobby: navigate again
       if (auth.done && alive()) {
         setTimeout(() => { if (alive()) enterSurvival(how); },
-          (config.lobby || {}).delayMs ?? 3000);
+          Math.min((config.lobby || {}).delayMs ?? 500, 1000));
       }
     }
   }
@@ -1150,7 +1264,7 @@ async function runBot(config) {
   bot.on('death', () => onRelocated('death'));
   bot.on('forcedMove', () => {
     relocationSeq += 1;
-    noteAuthSideSignal('teleport (forcedMove) after register/login', false);
+    noteAuthSideSignal('teleport (forcedMove) after login', false);
     if (wakeUp) wakeUp();
   });
 
@@ -1178,7 +1292,7 @@ async function runBot(config) {
     }, 1000);
     bot.once('end', () => clearInterval(sprintGuard));
 
-    // Register/login first (every reconnect, e.g. after a server
+    // Login first (every reconnect, e.g. after a server
     // restart); only then start working.
     const loggedIn = await waitForServerAuth();
     if (!loggedIn || !alive()) return;
@@ -1190,11 +1304,9 @@ async function runBot(config) {
     // TP before any work if it spawned outside.
     try {
       if (!insideFarmArea()) {
-        await sleep((config.lobby || {}).delayMs ?? 3000);
+        await sleep(Math.min((config.lobby || {}).delayMs ?? 500, 1000));
         if (!alive()) return;
-        await enterSurvival('after register/login');
-        if (!alive()) return;
-        await sleep((config.lobby || {}).delayMs ?? 3000);
+        await enterSurvival('after login');
         if (!alive()) return;
       } else if (!homeSetupComplete) {
         // Reconnected already at the farm before setup was recorded:
@@ -1210,6 +1322,8 @@ async function runBot(config) {
   // ---- farm-area gate: /server survival -> Survival -> TP -> work ----
   let lastLobbyNavAttemptAt = 0;
   let lobbyNavSucceededAt = 0;
+  let survivalEntryWalkDone = false; // once per Survival entry
+  let survivalEntryWalkInProgress = false;
   let lobbyNavInProgress = false;
   let lastWalkInAttemptAt = 0;
 
@@ -1300,14 +1414,41 @@ async function runBot(config) {
   // lobby.commandWaitMs after each send for a teleport/world change
   // (or the lobby compass disappearing / landing inside the farm).
   // Returns true on success.
+  // After arriving in Survival outside the farm: walk a few blocks
+  // forward and back once (walk only, never sprint), staying near
+  // spawn, then stop and wait for a whitelisted TP. Skipped inside
+  // the farm (straight to work) and once per Survival entry.
+  async function walkFewBlocksAfterSurvivalEntry() {
+    if (survivalEntryWalkDone || insideFarmArea() || !alive() || tpTransferInProgress) return;
+    survivalEntryWalkDone = true;
+    survivalEntryWalkInProgress = true;
+    log('Survival arrival: walking a few blocks forward once, then standing still waiting for a whitelisted TP.');
+    try {
+      bot.setControlState('sprint', false);
+      bot.setControlState('forward', true);
+      for (let waited = 0; waited < 800 && alive() && !insideFarmArea() && !tpTransferInProgress; waited += 100) {
+        await sleep(100); // ~3-4 blocks total at walking speed
+      }
+      standStill();
+      if (!tpTransferInProgress && !insideFarmArea()) {
+        log('Survival arrival walk done; standing still near spawn, waiting for a whitelisted TP.');
+      }
+    } catch (err) {
+      log('Survival arrival walk error (standing still, continuing to wait for TP):', err.message);
+    } finally {
+      survivalEntryWalkInProgress = false;
+      standStill();
+    }
+  }
+
   async function navigateLobby(reason, opts = {}) {
     const command = typeof lobbyCfg.enterCommand === 'string'
       ? lobbyCfg.enterCommand.trim() : '/server survival';
-    if (!command || insideFarmArea() || lobbyNavInProgress || !alive()) {
+    if (!command || insideFarmArea() || lobbyNavInProgress || tpTransferInProgress || !alive()) {
       if (!command) log(`Lobby navigation (${reason}): lobby.enterCommand is empty; navigation disabled.`);
       return false;
     }
-    const cooldown = lobbyCfg.retryCooldownMs ?? 10000;
+    const cooldown = Math.min(lobbyCfg.retryCooldownMs ?? 3000, 3000);
     const now = Date.now();
     if (lobbyNavSucceededAt && now - lobbyNavSucceededAt < Math.max(cooldown, 300000)) return false;
     if (!opts.urgent && now - lastLobbyNavAttemptAt < cooldown) return false;
@@ -1315,9 +1456,9 @@ async function runBot(config) {
     lobbyNavInProgress = true;
     try {
       const attempts = lobbyCfg.commandAttempts ?? 3;
-      const waitMs = lobbyCfg.commandWaitMs ?? 7000;
-      const retryDelayMs = lobbyCfg.retryDelayMs ?? 3000;
-      for (let attempt = 1; attempt <= attempts && alive() && !insideFarmArea(); attempt++) {
+      const waitMs = Math.min(lobbyCfg.commandWaitMs ?? 4000, 4000);
+      const retryDelayMs = Math.min(lobbyCfg.retryDelayMs ?? 1000, 1000);
+      for (let attempt = 1; attempt <= attempts && alive() && !insideFarmArea() && !tpTransferInProgress; attempt++) {
         const seqBefore = relocationSeq;
         const compassBefore = hasLobbyCompass();
         const dimensionBefore = bot.game && bot.game.dimension;
@@ -1342,11 +1483,12 @@ async function runBot(config) {
           // Let the spawn settle, then confirm where we landed. A
           // teleport that lands back in the lobby (compass still
           // present, outside the farm) does not count as success.
-          await sleep(1000);
+          await sleep(500);
           if (insideFarmArea() || !hasLobbyCompass()) {
             lobbyNavSucceededAt = Date.now();
             log(`Lobby navigation (${reason}): "${command}" worked (${movedHow}); ` +
               (insideFarmArea() ? 'inside the farm area.' : 'in Survival, waiting for a whitelisted TP.'));
+            if (!insideFarmArea()) await walkFewBlocksAfterSurvivalEntry();
             return true;
           }
           log(`Lobby navigation (${reason}): teleport seen but lobby compass still present; still in lobby.`);
@@ -1358,7 +1500,7 @@ async function runBot(config) {
             `(attempt ${attempt}/${attempts}); lobby compass ${hasLobbyCompass() ? 'still present' : 'not present'}, ` +
             `position moved ${moved.toFixed(1)} blocks.`);
         }
-        if (attempt < attempts && alive() && !insideFarmArea()) {
+        if (attempt < attempts && alive() && !insideFarmArea() && !tpTransferInProgress) {
           log(`Lobby navigation (${reason}): retrying "${command}" in ${Math.round(retryDelayMs / 1000)}s...`);
           await sleep(retryDelayMs);
         }
@@ -1435,13 +1577,16 @@ async function runBot(config) {
     log(`Enter Survival (${reason}): lobby -> Survival via command...`);
     const navOk = await navigateLobby(reason, { urgent: true });
     if (!navOk && !insideFarmArea()) {
+      // Already in Survival (no lobby compass) but command did not
+      // register a teleport: still do the one short arrival walk.
+      if (!hasLobbyCompass()) await walkFewBlocksAfterSurvivalEntry();
       log('Enter Survival: command navigation did not succeed this round; main loop gate keeps retrying after cooldown.');
       return false;
     }
-    // Give the Survival spawn a few seconds to land, then check.
-    const deadline = Date.now() + 5000;
+    // Brief spawn settle only; then immediately wait for TP/work.
+    const deadline = Date.now() + 1500;
     while (alive() && Date.now() < deadline && !insideFarmArea()) {
-      await sleep(500);
+      await sleep(250);
     }
     if (insideFarmArea()) {
       log('Entered Survival and spawned inside the farm area (last location persisted); starting work.');
@@ -1470,7 +1615,10 @@ async function runBot(config) {
     let waitingSince = null;
     let lastWaitingLogAt = 0;
     while (alive() && !insideFarmArea()) {
-      if (nearFarmArea()) {
+      if (tpTransferInProgress) {
+        standStill();
+        setStatus('waiting-tp', 'standing still for TP transfer');
+      } else if (nearFarmArea()) {
         if (Date.now() - lastWalkInAttemptAt >= 30000) {
           lastWalkInAttemptAt = Date.now();
           setStatus('waiting-tp', 'near farm, walking to AFK spot');
@@ -1480,6 +1628,10 @@ async function runBot(config) {
               bot.pathfinder.goto(new goals.GoalNear(
                 effectiveAfkPosition().x, effectiveAfkPosition().y, effectiveAfkPosition().z, 1)),
               sleep(60000),
+              (async () => { // TP accepted/landed: stop walking at once
+                while (alive() && !tpTransferInProgress && !insideFarmArea()) await sleep(100);
+                standStill();
+              })(),
             ]);
           } catch { /* unreachable for now; poll and retry later */ }
           bot.pathfinder.setGoal(null);
@@ -1490,11 +1642,11 @@ async function runBot(config) {
         // Far outside: never pathfind toward the farm from here.
         bot.pathfinder.setGoal(null);
         bot.clearControlStates();
-        setStatus('waiting-tp', 'waiting for whitelisted TP to farm');
+        setStatus('waiting-tp', 'standing still, waiting for whitelisted TP to farm');
         if (waitingSince === null) waitingSince = Date.now();
         if (Date.now() - lastWaitingLogAt >= 60000) {
           lastWaitingLogAt = Date.now();
-          log('Outside the farm area; waiting for a whitelisted TP request to accept.');
+          log('Outside the farm area; standing still, waiting for a whitelisted TP request to accept.');
         }
         // No home command: (re)enter Survival via "/server survival"
         // (cooldown-guarded); spawning at the farm means work
@@ -1504,6 +1656,7 @@ async function runBot(config) {
       await sleep(config.area.waitingPollMs ?? 2000);
     }
     if (alive() && insideFarmArea()) {
+      tpTransferInProgress = false; // landed at farm: work may move again
       if (wasOutside) {
         recordHomeIfNeeded();
         log('Bot is inside the farm area; starting work.');
@@ -1607,7 +1760,7 @@ async function runBot(config) {
   async function goAfk(detail, targetPosition) {
     if (!insideFarmArea() && !nearFarmArea()) {
       // Lobby/spawn: do not try to walk to the farm; wait for TP.
-      setStatus('waiting-tp', 'waiting for whitelisted TP to farm');
+      setStatus('waiting-tp', 'standing still, waiting for whitelisted TP to farm');
       bot.pathfinder.setGoal(null);
       bot.clearControlStates();
       return;
@@ -2461,7 +2614,7 @@ async function runBot(config) {
   // farm (last location persists) or a whitelisted TP brings it back;
   // it never walks or acts outside the area.
   const areaMonitor = setInterval(() => {
-    if (!alive() || !auth.done) return;
+    if (!alive() || !auth.done || survivalEntryWalkInProgress) return;
     const pos = botPosition();
     if (!pos || insideFarmArea() || nearFarmArea()) return;
     try { bot.pathfinder.setGoal(null); } catch { /* ignore */ }
@@ -2502,7 +2655,7 @@ async function main() {
   const reconnect = config.reconnect || {};
   // Fixed delay (default 5 minutes): the server restarts sometimes, so
   // after any disconnect/kick/restart the bot waits this long and tries
-  // again, re-running register/login on the new connection.
+  // again, re-running login on the new connection.
   const delay = reconnect.fixedDelayMs ?? 300000;
   let attempt = 0;
 

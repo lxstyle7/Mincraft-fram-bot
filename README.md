@@ -2,9 +2,9 @@
 
 > **Account: OFFLINE / cracked Java Edition.** `config.json` sets
 > `auth: "offline"`, username `gdghghuebggbg`, version `1.21.4` — no
-> Microsoft/premium login. **Workflow: registered account, login-only
-> (`/login` on login prompt → lobby; `/register` only if a register
-> prompt appears); then `/server survival` → Survival promptly.** Password source:
+> Microsoft/premium login. **Workflow: account already registered,
+> LOGIN ONLY (`/login` on login prompt → lobby; `/register` is never
+> sent); then `/server survival` → Survival promptly.** Password source:
 > Render's `MC_SERVER_PASSWORD` env var wins if set; otherwise
 > `serverAuth.password` in `config.json` is used (owner's private repo;
 > `config.example.json` keeps an empty placeholder). Keep the repo private.
@@ -17,17 +17,46 @@
 > upload the zip itself, and do NOT upload the outer folder as a
 > folder (Render must see `render.yaml`/`package.json` at the root).
 
+
+## Exact workflow (nothing else)
+
+1. Connect to **play.bananasmp.net** (offline, `gdghghuebggbg`, 1.21.4).
+2. Immediately on the login prompt (fallback within **3 seconds**), send
+   `/login <password>` — **login only, never `/register`**.
+3. On login success, the bot is in the **lobby**.
+4. Immediately (**≤1 second**) send **`/server survival`** — no compass.
+   On Survival arrival outside the farm, **walk a few blocks forward once, then stand still** (walk only, no sprint), then stop near spawn.
+5. Wait only for a **whitelisted TP** (`LX_Style`/`emranigs`); accept it
+   and click the confirm GUI.
+6. On farm arrival, start coordinate-based work (bone shop, chest ring,
+   AFK loop). If it spawns inside the farm, skip the walk/TP wait and
+   go straight to work.
+
+## হুবহু workflow (এর বাইরে কিছু না)
+
+1. **play.bananasmp.net**-এ connect করবে (offline, `gdghghuebggbg`, 1.21.4)।
+2. Login prompt এলেই সঙ্গে সঙ্গে (না এলে **৩ second**-এর মধ্যে) `/login <password>`
+   পাঠাবে — **শুধু login, `/register` কখনো না**।
+3. Login সফল হলে bot **lobby**-তে আসবে।
+4. সঙ্গে সঙ্গে (**১ second**-এর মধ্যে) **`/server survival`** পাঠাবে — compass না।
+   Survival-এ পৌঁছে farm-এর বাইরে থাকলে **কয়েক block সামনে হাঁটবে একবার** (শুধু হাঁটবে, দৌড়াবে না), তারপর **একদম স্থির দাঁড়িয়ে** TP-এর জন্য অপেক্ষা করবে। TP accept/confirm/transfer-এর সময় bot একদম নড়বে না (নড়লে TP cancel হয়); farm-এ পৌঁছানোর পরই কাজ শুরু হবে।
+5. শুধু **whitelist-এর TP**-এর জন্য অপেক্ষা করবে (`LX_Style`/`emranigs`);
+   TP accept করে confirm GUI-তে click করবে।
+6. Farm-এ পৌঁছালে coordinate অনুযায়ী কাজ শুরু করবে (bone shop, chest
+   ring, AFK loop)। Farm-এর ভেতরে spawn হলে walk/TP wait বাদ, সরাসরি কাজ।
+
 A small Node.js + [Mineflayer](https://github.com/PrismarineJS/mineflayer) bot for
 **Minecraft Java Edition**. Its only job:
 
-1. On joining **play.bananasmp.net**, **register (first time) and log in**
-   in-game: **first time `/register` → straight to lobby (no login)**;
-   later joins `/login` → lobby.
-2. After register/login it goes **lobby → `/server survival` → Survival**
+1. On joining **play.bananasmp.net**, it **logs in only** in-game
+   (the account is already registered; **`/register` is never sent** —
+   a register prompt, if one somehow appears, is logged and answered
+   with `/login` only): `/login` → lobby.
+2. After login it goes **lobby → `/server survival` → Survival**
    (command only — no compass is equipped or right-clicked and no
    Server Selector GUI is clicked; compass presence is only a
    login-success / still-in-lobby signal). The bot sends the command,
-   waits ~7 seconds for the teleport, and retries a few times with
+   waits up to ~4 seconds for the teleport, and retries a few times with
    spacing if it is still in the lobby. **First time only**, it then
    waits in the Survival lobby (health status `waiting-tp`) until a
    **whitelisted person at the farm sends it a TP request**
@@ -153,8 +182,8 @@ inventory পুরোপুরি খালি করবে, তারপরই
 inventory খালি করে তারপর কিনবে। নির্দিষ্ট coordinate এলাকার
 বাইরে সে যাবে না, আর শুধু whitelist-এর মানুষদের TP accept করবে।
 Bot-টা Render-এ host হবে, UptimeRobot প্রতি ৫ মিনিটে ping করে জাগিয়ে রাখবে।
-Server-এ (play.bananasmp.net) ঢুকলে প্রথমবার bot register করবে, তারপর
-সরাসরি lobby-তে যাবে — প্রথমবার login লাগবে না। পরের বার থেকে login করে
+Server-এ (play.bananasmp.net) ঢুকলে bot শুধু login করবে — account
+আগেই registered, `/register` কখনো পাঠানো হবে না। Login করে
 lobby-তে যাবে। তারপর `/server survival` command দিয়ে
 Survival-এ যাবে (compass click করা হবে না), farm-এ থাকা whitelist-এর কেউ TP দিয়ে farm-এ আনবে,
 আর bot সেখানে একবারই /sethome 1 দিয়ে home সেট করে নেবে। এরপর থেকে প্রতিবার reconnect/restart-এ login করে lobby থেকে
@@ -224,8 +253,9 @@ contains only an empty placeholder.
 5. On [UptimeRobot](https://uptimerobot.com): **Add New Monitor** →
    type **HTTP(s)**, URL `https://<your-service>.onrender.com/health`,
    monitoring interval **5 minutes**. That ping keeps the free service awake.
-6. **First run:** the bot registers (`/register <password> <password>`),
-   goes **straight to the lobby (no login first time)**, sends
+6. **First run:** the bot **logs in only** (`/login <password>`; the
+   account is already registered, `/register` is never sent), goes
+   to the lobby, sends
    **`/server survival`**, and waits in Survival. Someone whitelisted
    (**LX_Style** or **emranigs**) must be at the farm and send
    `/tpahere gdghghuebggbg`; the bot accepts (including the Confirm Request
@@ -240,12 +270,11 @@ contains only an empty placeholder.
 ### Reading the logs
 
 Render dashboard → your service → **Logs**. Each line is timestamped.
-Healthy first run looks like: `Sending register command (password
-hidden)` → `Registration sent; first time goes straight to the lobby`
-→ `Server login complete (...)` → `Lobby navigation (...): sending "/server survival" ...` →
-(no `Sending login command` line on first registration; that line
-appears on later joins) → `waiting for a whitelisted
-TP` → `Accepting TP request from whitelisted player ...` → `Bot is
+Healthy run looks like: `In-game password source: ...` →
+`Server chat: AUTH » Login using /login [hidden] You have 3 attempts` →
+`Sending login command (password hidden), attempt 1/2` →
+`Server login complete (...)` → `Lobby navigation (...): sending "/server survival" ...` →
+`Survival arrival: walking a few blocks...` → `waiting for a whitelisted TP` → `Accepting TP request from whitelisted player ...` → `Bot is
 inside the farm area; starting work.` The `/health` JSON shows the
 current state (`connecting`, `waiting-tp`, `working`, `afk`,
 `reconnecting`, `config-error`) without exposing host, username, or
@@ -269,8 +298,7 @@ balance.
   text is `TELEPORT: The player <name> wants you to teleport to them!`).
 - **Stuck in the lobby** — check the logs for `Lobby navigation` lines:
   the bot sends `/server survival` up to `lobby.commandAttempts` times,
-  waiting `lobby.commandWaitMs` after each. If the command name ever
-  changes, update `lobby.enterCommand` in `config.json`, push, redeploy.
+  waiting `lobby.commandWaitMs` after each. The command is fixed to `/server survival` in code.
 - **GUI text changed** (shop/TP items renamed by a server update) —
   the bot logs the menu item names it saw; update the matching
   `textRegex` in `config.json` (`shop.guiSteps`,
@@ -280,45 +308,48 @@ balance.
   balance is **above $60,000**, checking every 5 minutes. Top it up
   with `/pay gdghghuebggbg <amount>`.
 
-### Register/login and the 5-minute reconnect loop
+### Login only and the 5-minute reconnect loop
 
 - On **every** join (first connect and every reconnect) the bot waits for
-  the server's register/login prompt. The confirmed Banana SMP prompt
+  the server's login prompt. The account is already registered, so
+  **`/register` is never sent**; a register prompt, if one somehow
+  appears, is logged and answered with `/login` only. The confirmed Banana SMP prompt
   (owner screenshot) is `AUTH » Login using /login <password>. You have
   3 attempts`, with a bossbar countdown (`You have 24 seconds left to
   log in`) — so the deadline is only **~30 seconds** and there are just
-  **3 attempts**. Prompted to register → it sends `/register <password>
-  <password>`; prompted to log in → it sends `/login <password>`
+  **3 attempts**. Prompted to log in → it sends `/login <password>`
   **immediately**, with no artificial delay. If no prompt appears
-  within `promptWaitMs` (default 5s), it sends login once as a fallback,
-  still well inside the deadline. Register/login are each sent **at
-  most once per session**, so a repeating prompt cannot cause spam or
-  burn attempts. **First registration needs NO login:** after
-  `/register <password> <password>` the server takes the bot
-  **straight to the lobby**, so the bot does **not** send `/login`
-  in that session — it proceeds to Survival navigation promptly
-  (well within the ~60s authorization window; sitting idle after
-  registering previously caused an `Authorization time is up` kick).
-  `/login` is sent **only if a login prompt actually appears**
-  (later joins, or if the server asks after register). If a failure message matches `serverAuth.failureRegex`
-  (wrong/incorrect password, login failed, attempts left/remaining),
+  within `promptWaitMs` (default 3s), it sends login once as a fallback,
+  still well inside the deadline. Login is sent **at most twice per
+  session** (one retry only if the server re-asks 5s+ later with no
+  failure message), so a repeating prompt cannot cause spam or
+  burn attempts. If a failure message matches `serverAuth.failureRegex`
+  (wrong/incorrect/invalid password, login failed),
   the bot **stops at once — it never retries attempts** — disconnects,
   and lets the 5-minute reconnect loop retry a fresh session (check
-  `MC_SERVER_PASSWORD` if that repeats). Auth success is detected by
-  lobby side signals after **register OR login** was sent — the
+  `MC_SERVER_PASSWORD` if that repeats). Attempt-count wording alone
+  ("You have 3 attempts", "attempts left/remaining") never counts as
+  a failure, and a repeated login prompt is not a rejection
+  unless it explicitly says the password was wrong. **Diagnostics:**
+  every server chat/system message is logged during the auth phase as
+  `Server chat: ...` (rate-limited to 20/minute after login), the
+  password value and any `/login ...` echo are redacted, a failure
+  match logs the exact matched message, and startup logs which
+  password source was used (env var vs `config.json`, never the value). Auth success is detected by
+  lobby side signals after **login** was sent — the
   **lobby compass present in inventory** (presence only; it is never
   equipped or clicked), a **success message**, or **spawning inside
   the farm** (a failure message always wins). A bare teleport right
   after sending login is NOT counted on its own.
-  If auth does not succeed within `loginTimeoutMs` (default 25s),
+  If auth does not succeed within `loginTimeoutMs` (default 30s),
   it disconnects and the reconnect loop tries again.
 - After **any** disconnect — kick, crash, or a **server restart** — the
   bot waits a fixed **5 minutes** (`reconnect.fixedDelayMs`, default
   `300000`) and reconnects, forever (`maxAttempts: 0`). After a restart
   it logs in again, re-enters Survival via `/server survival`, and spawns
   back at the farm (last location persists; join flow below).
-- **Join flow (confirmed): first time register → lobby (no login);
-  later joins login → lobby → `/server survival` → Survival → work.** First time only, it
+- **Join flow (confirmed): login only → lobby → `/server survival`
+  → Survival → work** (`/register` never sent). First time only, it
   then waits in the Survival lobby for a whitelisted TP to the farm
   and sends **`/sethome 1` once** there. After that first setup, set
   **`home.setupComplete: true`** in `config.json` and redeploy
@@ -332,7 +363,7 @@ balance.
   whitelisted TP.
   After login the bot is in the lobby. It enters Survival with the
   **`/server survival` command ONLY** (`lobby.enterCommand`): send the
-  command once, wait `lobby.commandWaitMs` (default 7000ms) for the
+  command once, wait `lobby.commandWaitMs` (default 4000ms) for the
   teleport/world change, and if it is still in the lobby (lobby
   compass still present / no teleport seen) retry up to
   `lobby.commandAttempts` times (default 3) with `lobby.retryDelayMs`
@@ -489,15 +520,17 @@ Highlights:
   If no GUI opens in time, the command-only accept is assumed to
   have worked and the waiting-for-farm-area logic continues; failures
   leave the bot in `waiting-tp`, loop intact.
-- `serverAuth` — in-game register/login: commands (`{password}` is filled
-  from the `MC_SERVER_PASSWORD` env var only), prompt/success/**failure**
+- `serverAuth` — in-game **login only** (account already registered;
+  no register command exists): login command (`{password}` filled from
+  `MC_SERVER_PASSWORD` env var if set, else `serverAuth.password`),
+  prompt/success/**failure**
   regexes (a failure match stops all further attempts that session),
-  prompt wait (default 5s) + login timeout (default 25s), tuned to the
+  prompt wait (default 3s) + login timeout (default 30s), tuned to the
   server's ~30s / 3-attempt login deadline.
 - `lobby` — lobby → Survival navigation, **command only**:
-  `enterCommand` (`"/server survival"`; `""` disables navigation),
+  `enterCommand` (fixed `"/server survival"`),
   `commandAttempts` (default 3 sends per round), `commandWaitMs`
-  (default 7000, wait for teleport after each send), `retryDelayMs`
+  (default 4000, wait for teleport after each send), `retryDelayMs`
   spacing between retries, `retryCooldownMs` between failed rounds,
   and `delayMs` pause after login/respawn. There is no compass/GUI
   navigation method.
@@ -528,14 +561,14 @@ dashboard:
       Java Edition (`auth: "offline"`)
 - [x] Login prompt confirmed by screenshot: `AUTH » Login using /login
       <password>. You have 3 attempts` + ~30s bossbar countdown (bot
-      logs in immediately, never retries a failed attempt). Register is
-      first-time only (`/register <password> <password>`, then straight
-      to lobby, no login); after register/login there may be no success
+      logs in immediately, never retries a failed attempt). Login only:
+      the account is already registered and `/register` is never sent;
+      after login there may be no success
       message, so success is also detected via
       the lobby compass being present in inventory (presence only,
       never clicked), a success message, or spawning inside the farm
-- [x] Join flow confirmed: first time register → lobby directly
-      (no login); later joins login → lobby → `/server survival` →
+- [x] Join flow confirmed: login only (already registered,
+      `/register` never sent) → lobby → `/server survival` →
       Survival → whitelisted person TPs the bot to the farm → that
       spot becomes its home site → work starts
 - [x] Home confirmed: bot sends `/sethome 1` **once** at first setup;
