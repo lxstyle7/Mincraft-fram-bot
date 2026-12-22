@@ -1,11 +1,13 @@
 # Minecraft Farm Bot
 
 > **Account: OFFLINE / cracked Java Edition.** `config.json` sets
-> `auth: "offline"` and username `marzia_poro` — no Microsoft/premium
-> login. **Workflow: first time `/register` (password twice) → straight
-> to lobby, NO login that session; later joins `/login` → lobby;
-> then compass → Survival promptly.** The register/login password lives ONLY in
-> Render's `MC_SERVER_PASSWORD` env var.
+> `auth: "offline"`, username `gdghghuebggbg`, version `1.21.4` — no
+> Microsoft/premium login. **Workflow: registered account, login-only
+> (`/login` on login prompt → lobby; `/register` only if a register
+> prompt appears); then `/server survival` → Survival promptly.** Password source:
+> Render's `MC_SERVER_PASSWORD` env var wins if set; otherwise
+> `serverAuth.password` in `config.json` is used (owner's private repo;
+> `config.example.json` keeps an empty placeholder). Keep the repo private.
 >
 > **Unzip and use:** unzip the zip, open the `minecraft-farm-bot`
 > folder, and upload its **contents** to the GitHub repo root — the
@@ -21,11 +23,12 @@ A small Node.js + [Mineflayer](https://github.com/PrismarineJS/mineflayer) bot f
 1. On joining **play.bananasmp.net**, **register (first time) and log in**
    in-game: **first time `/register` → straight to lobby (no login)**;
    later joins `/login` → lobby.
-2. After register/login it goes **lobby → compass/Server Selector → Survival**
-   (the Server Selector GUI may auto-open on lobby arrival — the bot
-   clicks the **Survival option** in it directly, or **right-clicks
-   the compass** in hand to open it first, never double-clicking;
-   there is no `/survival` command). **First time only**, it then
+2. After register/login it goes **lobby → `/server survival` → Survival**
+   (command only — no compass is equipped or right-clicked and no
+   Server Selector GUI is clicked; compass presence is only a
+   login-success / still-in-lobby signal). The bot sends the command,
+   waits ~7 seconds for the teleport, and retries a few times with
+   spacing if it is still in the lobby. **First time only**, it then
    waits in the Survival lobby (health status `waiting-tp`) until a
    **whitelisted person at the farm sends it a TP request**
    (`/tpahere <bot>`; the bot replies `/tpaccept <player>`, then
@@ -35,7 +38,7 @@ A small Node.js + [Mineflayer](https://github.com/PrismarineJS/mineflayer) bot f
    inside the farm becomes its home site** — recorded, used as its
    AFK spot, and **`/sethome 1` is sent exactly once** there.
    **After that, on every reconnect/restart** the same
-   login → lobby → compass/Survival route **automatically spawns it
+   login → lobby → `/server survival` route **automatically spawns it
    at the farm, because its last location persists** — **no home
    command is ever sent** (`home.returnCommand` stays empty/disabled).
    If it ever spawns outside the farm area (first run, or something
@@ -58,10 +61,9 @@ A small Node.js + [Mineflayer](https://github.com/PrismarineJS/mineflayer) bot f
    If it cannot buy any more, it goes AFK (below). A purchase that
    fails **despite a balance above $60,000** is treated as a
    shop/other error instead: back off and retry, not AFK forever.
-   The **inventory must contain only bone** — strictly: the compass
-   exists **only in the lobby** and never travels into the Survival
-   world, so **nothing is kept** (`inventory.keepCompass: false`,
-   `keepItems: []`). Anything else found at the farm — compass
+   The **inventory must contain only bone** — strictly: **nothing is
+   kept** (`keepItems: []`). Anything else found at the farm — a lobby
+   compass
    included, if it ever appears — is **thrown away** (the bot steps
    away so it does not pick it back up). The check runs **every
    cycle, before buying and before depositing**, so every trip
@@ -97,7 +99,7 @@ A small Node.js + [Mineflayer](https://github.com/PrismarineJS/mineflayer) bot f
    pathfinds or acts outside the box, and a monitor stops movement if it
    is ever far outside), and accept teleport requests **only from
    whitelisted usernames**. If it ever ends up far outside the farm
-   (death/respawn, lobby, Survival lobby), it pauses work, redoes the compass-menu navigation into Survival
+   (death/respawn, lobby, Survival lobby), it pauses work, redoes the `/server survival` navigation into Survival
    (spawning at the farm if its last location persisted there), and waits for a
    whitelisted TP instead of walking back.
 7. **Walk only — never sprint.** Sprinting drains hunger and the bot
@@ -111,8 +113,8 @@ A small Node.js + [Mineflayer](https://github.com/PrismarineJS/mineflayer) bot f
    connected; stuck pathfinding times out and retries; all 56 chests full
    means AFK at the AFK spot (holding any leftover) plus periodic ring recheck for freed space, not stopping.
 9. If it gets disconnected (kick, server restart, …), **reconnect every
-   5 minutes** forever, log in again, re-enter Survival via the
-   compass, and spawn back at the farm (last location persists).
+   5 minutes** forever, log in again, re-enter Survival via
+   `/server survival`, and spawn back at the farm (last location persists).
 
 > ⚠️ Before running it anywhere, verify the server's rules yourself.
 > The owner believes bots/AFK are allowed on Banana SMP, but rules change,
@@ -132,8 +134,8 @@ check করবে; balance 60,000-এর উপরে গেলেই (36 stack
 57,600) আবার কাজ শুরু করবে, তার নিচে থাকলে AFK-তেই থাকবে।
 অন্যরা normal /pay command দিয়ে bot-কে টাকা পাঠাবে; টাকা পাওয়ার
 message-এর কোনো দরকার নেই। Inventory-তে শুধু bone-ই
-থাকবে — compass শুধু lobby-তেই থাকে, Survival world-এ আসে না,
-তাই কিছুই রাখা হবে না; অন্য কিছু থাকলে ফেলে দেবে। প্রতিটা
+থাকবে — কিছুই রাখা হবে না; lobby-র compass সহ অন্য কিছু থাকলে
+ফেলে দেবে। প্রতিটা
 cycle-এ, কেনার আগে আর chest-এ রাখার আগে, inventory check হবে,
 তাই প্রতিবার পুরো 36 stack-ই আসবে। Bot কখনো দৌড়াবে না, শুধু
 হেঁটে হেঁটে কাজ করবে, কারণ দৌড়ালে খাবার লাগবে আর loop-এর
@@ -153,10 +155,10 @@ inventory খালি করে তারপর কিনবে। নির্
 Bot-টা Render-এ host হবে, UptimeRobot প্রতি ৫ মিনিটে ping করে জাগিয়ে রাখবে।
 Server-এ (play.bananasmp.net) ঢুকলে প্রথমবার bot register করবে, তারপর
 সরাসরি lobby-তে যাবে — প্রথমবার login লাগবে না। পরের বার থেকে login করে
-lobby-তে যাবে। Compass-এ right click করে menu থেকে
-Survival-এ যাবে, farm-এ থাকা whitelist-এর কেউ TP দিয়ে farm-এ আনবে,
+lobby-তে যাবে। তারপর `/server survival` command দিয়ে
+Survival-এ যাবে (compass click করা হবে না), farm-এ থাকা whitelist-এর কেউ TP দিয়ে farm-এ আনবে,
 আর bot সেখানে একবারই /sethome 1 দিয়ে home সেট করে নেবে। এরপর থেকে প্রতিবার reconnect/restart-এ login করে lobby থেকে
-compass/Server Selector দিয়ে Survival-এ ঢুকলেই bot নিজে নিজে
+`/server survival` দিয়ে Survival-এ ঢুকলেই bot নিজে নিজে
 farm-এ spawn হবে, কারণ ওর শেষ location-টাই থেকে যায় — কোনো
 home command কখনো দেওয়া হবে না। বাইরে spawn হলে whitelist-এর
 TP-এর জন্য অপেক্ষা করবে। /sethome আর কখনো repeat হবে না। প্রথম setup
@@ -167,7 +169,7 @@ chest ভরে গেলে AFK থেকে মাঝে মাঝে ring-এ
 check করবে।
 Limitation area-র বাইরে bot কখনো যাবে না বা কাজ করবে না। Server
 restart হলে প্রতি ৫ মিনিট পর পর reconnect করে login করে
-compass দিয়ে Survival-এ ঢুকে farm-এই spawn হবে।
+`/server survival` দিয়ে Survival-এ ঢুকে farm-এই spawn হবে।
 Login password শুধু Render-এর environment variable-এ থাকবে —
 GitHub-এও না, chat-এও কাউকে পাঠিও না।
 
@@ -192,32 +194,29 @@ GitHub-এও না, chat-এও কাউকে পাঠিও না।
 > being used, so check that line first when debugging kicks.
 
 
-The bot refuses to connect while `serverAuth` is enabled but
-`MC_SERVER_PASSWORD` is not set (that should be the only startup error
-with the shipped config).
-There is **no password field in config**: `auth: "microsoft"` uses
-Microsoft's device-code login (follow the link/code printed in the console
-the first time) and caches tokens in `.auth-cache/`; `auth: "offline"` is
-for cracked/offline-mode servers and needs only a username. Separately,
-the server's own register/login password comes **only** from the
-`MC_SERVER_PASSWORD` environment variable — never put it in GitHub, in
-`config.json`, or in chat.
+The bot refuses to connect while `serverAuth` is enabled but no password
+is available from either source. Password resolution: the
+`MC_SERVER_PASSWORD` environment variable wins when set; otherwise
+`serverAuth.password` in `config.json` is the fallback (owner's choice,
+private GitHub repo — keep it private; the log warns when the config
+fallback is used, without printing the value). `config.example.json`
+contains only an empty placeholder.
 
 ## Deploy: GitHub → Render (free) + UptimeRobot
 
-1. Upload **all files in this folder** to a GitHub repo (including
-   `config.json` — it is the filled-in final config and contains **no
-   password or secret**, so it is committed on purpose). `.gitignore`
+1. Upload **all files in this folder** to your **private** GitHub repo
+   (including `config.json` — it contains the in-game password at the
+   owner's request, so the repo must stay private). `.gitignore`
    excludes only `node_modules/`, `.auth-cache/`, `state.json`, `*.log`,
    and `.env`.
 2. On [Render](https://render.com): **New → Blueprint**, pick the repo.
    `render.yaml` creates a free Node web service (`npm install` build,
    `npm start`, health check `/health`).
-3. In the Render dashboard, set the **one** environment variable:
-   - `MC_SERVER_PASSWORD` — the bot's in-game register/login password.
-     Type it **only** into the Render dashboard. Never commit it to
-     GitHub, never put it in `config.json`, and never send it in chat.
-     The bot refuses to connect if this is missing while `serverAuth`
+3. Optionally, in the Render dashboard set `MC_SERVER_PASSWORD` — if
+   set it overrides `serverAuth.password` in `config.json`; if unset,
+   the config value is used. Delete any stale `MC_USERNAME`/`MC_HOST`/
+   `BOT_CONFIG_JSON` variables. The bot refuses to connect only if
+   neither source provides a password while `serverAuth`
      is enabled. (No other env vars are needed; everything else is in
      the committed `config.json`.)
 4. Deploy. Open `https://<your-service>.onrender.com/health` — you should
@@ -226,13 +225,12 @@ the server's own register/login password comes **only** from the
    type **HTTP(s)**, URL `https://<your-service>.onrender.com/health`,
    monitoring interval **5 minutes**. That ping keeps the free service awake.
 6. **First run:** the bot registers (`/register <password> <password>`),
-   goes **straight to the lobby (no login first time)**, clicks
-   **Survival** in the Server Selector (auto-opened or
-   via the compass), and waits in the Survival lobby. Someone whitelisted
+   goes **straight to the lobby (no login first time)**, sends
+   **`/server survival`**, and waits in Survival. Someone whitelisted
    (**LX_Style** or **emranigs**) must be at the farm and send
-   `/tpahere marzia_poro`; the bot accepts (including the Confirm Request
+   `/tpahere gdghghuebggbg`; the bot accepts (including the Confirm Request
    GUI click), lands at the farm, sends **`/sethome 1` once**, and starts
-   work. Later logins re-enter Survival via the compass and spawn
+   work. Later logins re-enter Survival via `/server survival` and spawn
    back at the farm automatically (last location persists; no home
    command is ever sent).
 7. After that first setup succeeds, set **`home.setupComplete: true`** in
@@ -244,7 +242,7 @@ the server's own register/login password comes **only** from the
 Render dashboard → your service → **Logs**. Each line is timestamped.
 Healthy first run looks like: `Sending register command (password
 hidden)` → `Registration sent; first time goes straight to the lobby`
-→ `Server login complete (...)` → lobby/Survival navigation →
+→ `Server login complete (...)` → `Lobby navigation (...): sending "/server survival" ...` →
 (no `Sending login command` line on first registration; that line
 appears on later joins) → `waiting for a whitelisted
 TP` → `Accepting TP request from whitelisted player ...` → `Bot is
@@ -255,31 +253,32 @@ balance.
 
 ### Troubleshooting
 
-- **`botState: "config-error"` / "MC_SERVER_PASSWORD env var is not
-  set"** — set that one env var in the Render dashboard and redeploy.
+- **`botState: "config-error"` / no password available** — set
+  `MC_SERVER_PASSWORD` in Render or `serverAuth.password` in config.json.
 - **Login rejected / wrong password** — there are only **3 attempts**;
   the bot never retries within a session, it disconnects and reconnects
-  after 5 minutes. If it repeats, the password in Render is wrong (or
-  the account was already registered with a different password): fix
-  `MC_SERVER_PASSWORD` in the dashboard. Do not put the password in
-  GitHub or chat to "test" it.
+  after 5 minutes. If it repeats, the configured password is wrong (or
+  the account was registered with a different one): fix
+  `MC_SERVER_PASSWORD` in Render (it wins) or `serverAuth.password`.
 - **Version rejected / disconnects right at join** — the bot connects
-  as Minecraft **26.1** (the newest Mineflayer supports; the server
-  accepts 1.21–26.3). If 26.1 is rejected, change `server.version` in
-  `config.json` to `"1.21.11"` (or `false` for auto-detect), push, and
-  redeploy.
+  as Minecraft **1.21.4** (`server.version`; the server accepts
+  1.21–26.3).
 - **Stuck in `waiting-tp`** — nobody whitelisted has TP'd it in yet:
-  from the farm, LX_Style/emranigs should send `/tpahere marzia_poro`. Check
+  from the farm, LX_Style/emranigs should send `/tpahere gdghghuebggbg`. Check
   the logs for the exact TP message seen if it is ignored (the confirmed
   text is `TELEPORT: The player <name> wants you to teleport to them!`).
-- **GUI text changed** (menu/shop items renamed by a server update) —
+- **Stuck in the lobby** — check the logs for `Lobby navigation` lines:
+  the bot sends `/server survival` up to `lobby.commandAttempts` times,
+  waiting `lobby.commandWaitMs` after each. If the command name ever
+  changes, update `lobby.enterCommand` in `config.json`, push, redeploy.
+- **GUI text changed** (shop/TP items renamed by a server update) —
   the bot logs the menu item names it saw; update the matching
-  `textRegex` in `config.json` (`lobby.menuItemTextRegex`,
-  `shop.guiSteps`, `teleport.acceptGui.itemTextRegex`) or the fallback
-  slot, push, and redeploy.
+  `textRegex` in `config.json` (`shop.guiSteps`,
+  `teleport.acceptGui.itemTextRegex`) or the fallback slot, push, and
+  redeploy.
 - **AFK with money in the bank** — by design it resumes only when the
   balance is **above $60,000**, checking every 5 minutes. Top it up
-  with `/pay marzia_poro <amount>`.
+  with `/pay gdghghuebggbg <amount>`.
 
 ### Register/login and the 5-minute reconnect loop
 
@@ -307,19 +306,19 @@ balance.
   and lets the 5-minute reconnect loop retry a fresh session (check
   `MC_SERVER_PASSWORD` if that repeats). Auth success is detected by
   lobby side signals after **register OR login** was sent — the
-  **lobby compass appearing in inventory**, a **teleport/respawn**
-  into the lobby, or the **Server Selector GUI opening** (a success
-  message still counts if one comes; a failure message always wins).
+  **lobby compass present in inventory** (presence only; it is never
+  equipped or clicked), a **success message**, or **spawning inside
+  the farm** (a failure message always wins). A bare teleport right
+  after sending login is NOT counted on its own.
   If auth does not succeed within `loginTimeoutMs` (default 25s),
   it disconnects and the reconnect loop tries again.
 - After **any** disconnect — kick, crash, or a **server restart** — the
   bot waits a fixed **5 minutes** (`reconnect.fixedDelayMs`, default
   `300000`) and reconnects, forever (`maxAttempts: 0`). After a restart
-  it logs in again, re-enters Survival via the compass, and spawns
+  it logs in again, re-enters Survival via `/server survival`, and spawns
   back at the farm (last location persists; join flow below).
 - **Join flow (confirmed): first time register → lobby (no login);
-  later joins login → lobby →
-  compass/Server Selector → Survival → work.** First time only, it
+  later joins login → lobby → `/server survival` → Survival → work.** First time only, it
   then waits in the Survival lobby for a whitelisted TP to the farm
   and sends **`/sethome 1` once** there. After that first setup, set
   **`home.setupComplete: true`** in `config.json` and redeploy
@@ -331,39 +330,27 @@ balance.
   validation refuses a non-empty value). If it spawns outside the
   farm area (first run, or something moved it), it waits for a
   whitelisted TP.
-  After login the bot is in the lobby with a **compass in hotbar
-  slot 0**. It equips and right-clicks it, and the **"Server
-  Selector"** GUI opens (confirmed by owner screenshots) — and it may
-  **auto-open on lobby arrival**, in which case the bot clicks Survival
-  in that already-open window instead of right-clicking the compass
-  (exactly one click either way). The
-  **SURVIVAL** item is a **grass block at slot 12** (row 2, column 4,
-  0-indexed in the 9-wide menu), display name `SURVIVAL`, lore
-  including `Selector`, `Season: #3` and `CLICK to Join`. The bot
-  scans the menu items' display names/lore (colour codes stripped)
-  for `lobby.menuItemTextRegex` (default `survival`, case-insensitive)
-  as the **primary** match, and only if no readable name matches does
-  it click the fallback `lobby.menuSlot` (default `12`) — then it
-  lands in the Survival lobby. There is **no `/survival`
-  command**; the compass menu is the way in. (Alternatives:
-  `lobby.method: "command"` sends `lobby.command` in chat instead,
-  `"none"` does nothing. Old configs with a custom
-  `serverAuth.postLoginCommand` are migrated to method `"command"`;
-  the old `"/survival"` default falls back to the compass flow.)
-  If the compass, the menu, or a matching Survival item is not found,
-  the bot logs what it saw (including the menu item names it could
-  read), closes the menu, stays in the waiting state, and retries
-  after `lobby.retryCooldownMs` (default 60s) instead of spamming
-  clicks. In the Survival lobby it waits — health endpoint shows
-  `"botState":"waiting-tp"` — until a **whitelisted person at the farm
-  sends it a TP request**; it accepts and teleports to the farm. The
+  After login the bot is in the lobby. It enters Survival with the
+  **`/server survival` command ONLY** (`lobby.enterCommand`): send the
+  command once, wait `lobby.commandWaitMs` (default 7000ms) for the
+  teleport/world change, and if it is still in the lobby (lobby
+  compass still present / no teleport seen) retry up to
+  `lobby.commandAttempts` times (default 3) with `lobby.retryDelayMs`
+  spacing, logging every step. **No compass is equipped or
+  right-clicked and no Server Selector GUI is clicked** — compass
+  presence is only a login-success / still-in-lobby signal. If a
+  navigation round fails, it stays in the waiting state and retries
+  after `lobby.retryCooldownMs`. In Survival it waits — health
+  endpoint shows `"botState":"waiting-tp"` — until a **whitelisted
+  person at the farm sends it a TP request**; it accepts and
+  teleports to the farm. The
   **first spot it arrives at inside the farm area becomes its home
   site**: recorded in `state.json`, logged, used as the AFK spot from
   then on (overriding `area.afkPosition` while
   `home.autoSetFromFirstTp` is on), and **`home.setHomeCommand`
   (default `"/sethome 1"`) is sent exactly once** while standing there.
-  From then on, every login/reconnect re-enters Survival via the
-  compass/Server Selector and **spawns at the farm automatically
+  From then on, every login/reconnect re-enters Survival via
+  `/server survival` and **spawns at the farm automatically
   (last location persists)** before working; **no home command is
   ever sent**. Note Render's filesystem is ephemeral, so the
   recorded home/setup flag in `state.json` may reset on
@@ -377,7 +364,7 @@ balance.
   but within `area.entryToleranceBlocks` (default 64) of the AFK/home
   spot, it walks in instead of waiting. If it later finds itself far
   outside (death/respawn to lobby, restart teleport), it pauses work,
-  redoes the compass-menu navigation into Survival
+  redoes the `/server survival` navigation into Survival
   (cooldown-guarded), and waits for a whitelisted TP if it did not
   spawn at the farm.
   ⚠️ **Whitelist usernames are therefore required before the first
@@ -433,10 +420,9 @@ Highlights:
 - `inventory` — **strictly bone only**: `dropNonItemItems: true`
   throws away anything that is not bone while at the farm (then
   steps away so it is not picked back up), checked **every cycle,
-  before buying and before depositing**. The compass exists only in
-  the lobby and never enters the Survival world, so
-  `keepCompass: false` and `keepItems: []` — nothing is kept, and
-  every trip carries a full 36 stacks.
+  before buying and before depositing**. `keepItems: []` — nothing
+  is kept (a lobby compass found at the farm is thrown away too),
+  and every trip carries a full 36 stacks.
 - `movement` — `allowSprinting: false`, enforced: the bot **walks
   only and never sprints** (sprinting drains hunger; it cannot be
   fed inside its loop). Setting it `true` makes the bot refuse to
@@ -508,12 +494,13 @@ Highlights:
   regexes (a failure match stops all further attempts that session),
   prompt wait (default 5s) + login timeout (default 25s), tuned to the
   server's ~30s / 3-attempt login deadline.
-- `lobby` — lobby → Survival lobby navigation: `method` (`"compass"`
-  default, `"command"`, or `"none"`), `itemName` (`"compass"`),
-  `menuItemTextRegex` (`"survival"`, primary match) against menu item
-  names/lore, `menuSlot` fallback (default `12`, the SURVIVAL grass
-  block in the Server Selector), menu-open timeout, click delay, and
-  retry cooldown.
+- `lobby` — lobby → Survival navigation, **command only**:
+  `enterCommand` (`"/server survival"`; `""` disables navigation),
+  `commandAttempts` (default 3 sends per round), `commandWaitMs`
+  (default 7000, wait for teleport after each send), `retryDelayMs`
+  spacing between retries, `retryCooldownMs` between failed rounds,
+  and `delayMs` pause after login/respawn. There is no compass/GUI
+  navigation method.
 - `home` — `autoSetFromFirstTp` (record the first TP landing spot inside
   the farm as the home/AFK site), `setHomeCommand` (default
   `"/sethome 1"`, sent **once** at first setup; `""` = don't send),
@@ -537,7 +524,7 @@ dashboard:
 
 - [x] Server IP confirmed: **play.bananasmp.net**, port 25565 (already
       set in `config.example.json`)
-- [x] Account confirmed: bot username **marzia_poro**, offline/cracked
+- [x] Account confirmed: bot username **gdghghuebggbg**, offline/cracked
       Java Edition (`auth: "offline"`)
 - [x] Login prompt confirmed by screenshot: `AUTH » Login using /login
       <password>. You have 3 attempts` + ~30s bossbar countdown (bot
@@ -545,21 +532,21 @@ dashboard:
       first-time only (`/register <password> <password>`, then straight
       to lobby, no login); after register/login there may be no success
       message, so success is also detected via
-      the lobby compass appearing, a teleport/respawn into the lobby, or
-      the Server Selector GUI opening
+      the lobby compass being present in inventory (presence only,
+      never clicked), a success message, or spawning inside the farm
 - [x] Join flow confirmed: first time register → lobby directly
-      (no login); later joins login → lobby → compass right-click →
-      Survival menu item → Survival lobby → whitelisted person TPs the
-      bot to the farm → that spot becomes its home site → work starts
+      (no login); later joins login → lobby → `/server survival` →
+      Survival → whitelisted person TPs the bot to the farm → that
+      spot becomes its home site → work starts
 - [x] Home confirmed: bot sends `/sethome 1` **once** at first setup;
-      every later login re-enters Survival via the compass and spawns
+      every later login re-enters Survival via `/server survival` and spawns
       at the farm automatically (last location persists; **no home
       command ever**). After first setup, pin `home.setupComplete: true` in
       `config.json`
-- [x] Compass menu confirmed by screenshot: "Server Selector" GUI,
-      SURVIVAL grass block at slot 12 (name `SURVIVAL`, lore `Selector`
-      / `Season: #3` / `CLICK to Join`); name match primary, slot 12
-      fallback. Compass sits in hotbar slot 0
+- [x] Lobby exit confirmed by owner: **`/server survival` command
+      only** — no compass equip/right-click, no Server Selector GUI
+      clicking. Compass presence is only a login-success /
+      still-in-lobby signal
 - [x] Shop confirmed by screenshots: `/shop` → "Shop | Menu" →
       **MOB DROPS** category → Bone (first item, **$25 per bone**) →
       "Buying Bone" GUI → **"Buy More"** chest icon → "Buy stacks of
@@ -570,7 +557,7 @@ dashboard:
       `$ Your Balance: $490,464.31`; checked **only when buying
       fails**, then as many stacks as affordable are bought by
       combining stack options, else AFK. Inventory is **bone only**
-      (strictly bone only — compass is lobby-only and never kept;
+      (strictly bone only — a lobby compass is never kept;
       checked every cycle, before buying and depositing; bot walks
       only, never sprints). Deposit is **shift-click** into Large Chests in a
       **ring** (serial, wraps last → first; all full → AFK + recheck)

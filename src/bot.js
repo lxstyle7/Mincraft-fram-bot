@@ -9,8 +9,8 @@
  * checked normally: the bot just tries to buy 36 stacks, and only
  * runs /balance when buying fails, then buys as many stacks as it
  * can afford (combining the 9/8/.../1 stack options). The inventory
- * must contain ONLY bone (plus, by default, the lobby compass):
- * anything else found at the farm is thrown away. When it cannot buy
+ * must contain ONLY bone: anything else found at the farm is
+ * thrown away. When it cannot buy
  * any more, it immediately stands AFK at the configured AFK spot,
  * checks /balance every 5 minutes, and resumes only once the balance
  * is above $60,000 (money.afkResumeBalance; 36 stacks cost $57,600).
@@ -20,11 +20,13 @@
  *
  * Safety:
  *  - Refuses to connect while host/username are still placeholders.
- *  - The in-game register/login password comes ONLY from the
- *    MC_SERVER_PASSWORD env var. It is never read from config files,
- *    never logged, and never exposed on the health endpoint.
+ *  - The in-game register/login password comes from the
+ *    MC_SERVER_PASSWORD env var if set; otherwise it falls back to
+ *    serverAuth.password in config.json (owner's choice: the GitHub
+ *    repo is private). The env var always wins. The password value
+ *    itself is never logged and never exposed on the health endpoint.
  *  - On every (re)connect it registers/logs in (AuthMe-style), then
- *    goes lobby -> compass/Server Selector -> Survival. First time
+ *    goes lobby -> "/server survival" -> Survival. First time
  *    only, it then waits in the Survival lobby for a whitelisted TP
  *    to the farm and sends "/sethome 1" (home.setHomeCommand) exactly
  *    once there. After that, entering Survival automatically spawns
@@ -43,8 +45,8 @@
  *  - All movement targets must be inside the configured area box, and
  *    a position monitor stops movement if the bot is ever far outside
  *    it. If it ends up far outside (death/respawn, lobby, Survival
- *    lobby), it pauses work, redoes the compass-menu navigation into
- *    Survival, and waits for a whitelisted TP instead of walking back.
+ *    lobby), it pauses work, redoes the "/server survival" navigation
+ *    into Survival, and waits for a whitelisted TP instead of walking back.
  *  - Balance is checked only after a failed purchase (and then every
  *    5 minutes while AFK for money); if it cannot be read, the bot
  *    stays AFK and retries next cycle instead of spending blindly.
@@ -62,7 +64,7 @@
  * IGNORED: a stale MC_USERNAME=marzia left in the Render dashboard once
  * silently overrode the correct username in config.json and got the bot
  * kicked as a premium account. The only env vars read are PORT and
- * MC_SERVER_PASSWORD (the secret, set in the Render dashboard).
+ * MC_SERVER_PASSWORD (optional override of serverAuth.password).
  *
  * A tiny HTTP server on process.env.PORT serves /health and / with bot
  * status JSON, so UptimeRobot can keep a Render free web service awake.
@@ -151,6 +153,7 @@ const DEFAULTS = {
   },
   serverAuth: {
     enabled: true,
+    password: '', // fallback only; MC_SERVER_PASSWORD env var wins if set
     registerCommand: '/register {password} {password}',
     loginCommand: '/login {password}',
     registerPromptRegex: '/register|please register|register (with|using|by)|not registered|create (an )?account',
@@ -171,35 +174,31 @@ const DEFAULTS = {
     promptWaitMs: 5000, // fallback login if no prompt seen; beats the ~30s deadline
     // First registration goes straight to the lobby (no /login that
     // session); /login is only sent when a login prompt appears.
-    loginTimeoutMs: 25000, // give up before the server deadline kicks us
+    loginTimeoutMs: 45000, // lobby-signal poll window after login sent
   },
-  // Lobby -> Survival lobby. Confirmed Banana SMP flow (owner
-  // screenshots): after login the bot has a compass in hotbar slot 0;
-  // right-clicking it opens the "Server Selector" GUI, and clicking
-  // the SURVIVAL item (a grass block, display name "SURVIVAL", lore
-  // "Selector" / "Season: #3" / "CLICK to Join", slot 12 = row 2,
-  // column 4 of the 9-wide menu) takes it to the Survival lobby,
-  // where it waits for a whitelisted TP to the farm. There is no
-  // confirmed "/survival" command, so that is NOT used. Alternatives:
-  // method "command" sends lobby.command instead; "none" does nothing.
+  // Lobby -> Survival: COMMAND ONLY (owner-confirmed). After real
+  // login success the bot sends lobby.enterCommand ("/server
+  // survival"), waits for the teleport/world change, and retries the
+  // command a few times with spacing if it is still in the lobby
+  // (lobby compass still present / no teleport seen). There is NO
+  // compass equip/right-click and NO Server Selector GUI clicking.
+  // The compass item's mere presence is only used as a login-success
+  // signal that the bot reached the lobby; it is never used.
+  // enterCommand "" disables lobby navigation.
   lobby: {
-    method: 'compass', // 'compass' | 'command' | 'none'
-    itemName: 'compass', // internal item name to equip + right-click
-    menuItemTextRegex: 'survival', // PRIMARY match (case-insensitive,
-    // colour codes stripped) against menu items' display name / lore
-    menuSlot: 12, // FALLBACK only: clicked if no item matches the regex
-    command: '', // only for method 'command', e.g. '/survival' if it exists
-    openTimeoutMs: 10000, // wait for the menu GUI to open
-    clickDelayMs: 800, // pause after clicking the Survival item
-    retryCooldownMs: 60000, // min gap between failed navigation retries
-    delayMs: 3000, // pause after login/respawn before navigating
+    enterCommand: '/server survival',
+    commandAttempts: 3, // sends per navigation round before giving up
+    commandWaitMs: 7000, // wait for teleport after each send (5-8s)
+    retryDelayMs: 3000, // spacing between command retries
+    retryCooldownMs: 10000, // min gap between failed navigation rounds
+    delayMs: 1000, // pause after login/respawn before navigating
   },
   // Home setup happens exactly once: the first time a whitelisted TP
   // brings the bot to the farm, that spot is recorded (state.json),
   // used as the AFK spot, and setHomeCommand ('/sethome 1') is sent
   // once there. There is NO home return command: after the first
-  // setup, every reconnect goes login -> lobby -> compass/Server
-  // Selector -> Survival and the bot automatically spawns at the
+  // setup, every reconnect goes login -> lobby -> "/server survival"
+  // -> Survival and the bot automatically spawns at the
   // farm because its last location persists. returnCommand stays
   // empty/disabled and validation refuses a non-empty value, so a
   // /home command can never be sent. setupComplete can be set true
@@ -234,8 +233,8 @@ const DEFAULTS = {
     openCommand: '/shop',
     buyCommand: '', // only for method 'command'; {quantity}/{item} filled
     // Name-based GUI steps, clicked in order. Each step finds its slot
-    // by display-name/lore text (colour codes stripped, like the lobby
-    // compass menu); set a step's `slot` to override the scan. The
+    // by display-name/lore text (colour codes stripped); set a
+    // step's `slot` to override the scan. The
     // last step is the purchase item and is clicked repeatedly until
     // the target is reached. Legacy shop.guiSlots (slot numbers) still
     // work: if non-empty they are used instead of guiSteps.
@@ -315,16 +314,14 @@ const DEFAULTS = {
     recheckIntervalMs: 300000, // 5-minute AFK balance re-check loop
     afkResumeBalance: 60000, // resume only when balance is ABOVE this
   },
-  // STRICT bone-only inventory (owner-confirmed): the compass exists
-  // ONLY in the lobby and never travels into the Survival world, so
-  // nothing is kept. keepCompass is false and keepItems is empty:
-  // anything that is not bone - compass included, if it ever appears
-  // at the farm - is thrown away. The check runs every cycle, before
+  // STRICT bone-only inventory (owner-confirmed): nothing is kept
+  // (keepItems is empty); anything that is not bone - a lobby compass
+  // included, if it ever appears at the farm - is thrown away. The
+  // check runs every cycle, before
   // buying and before depositing, so all 36 slots hold bone stacks
   // (a full 36 stacks per trip).
   inventory: {
     dropNonItemItems: true,
-    keepCompass: false,
     keepItems: [],
     dropDelayMs: 400,
     moveAwayAfterDrop: true,
@@ -359,6 +356,20 @@ const DEFAULTS = {
   },
 };
 
+// In-game password resolution: MC_SERVER_PASSWORD env var wins when
+// set; otherwise serverAuth.password from config.json is the fallback
+// (owner keeps the repo private). Never log the value itself.
+function resolveServerPassword(config) {
+  if (process.env.MC_SERVER_PASSWORD) {
+    return { password: process.env.MC_SERVER_PASSWORD, source: 'env' };
+  }
+  const fromConfig = config && config.serverAuth && config.serverAuth.password;
+  if (typeof fromConfig === 'string' && fromConfig) {
+    return { password: fromConfig, source: 'config' };
+  }
+  return { password: '', source: 'none' };
+}
+
 function loadConfig() {
   let config = {};
 
@@ -379,33 +390,22 @@ function loadConfig() {
     }
   }
 
-  // Migration: older configs used serverAuth.postLoginCommand (default
-  // was "/survival", which is not a confirmed command on this server -
-  // the real flow is the compass menu). A custom post-login command is
-  // honoured as lobby method "command" unless lobby.method is set
-  // explicitly; "/survival" itself falls back to the compass flow.
-  const legacyAuth = config.serverAuth || {};
-  if (legacyAuth.postLoginCommand !== undefined ||
-      legacyAuth.postLoginCooldownMs !== undefined ||
-      legacyAuth.postLoginDelayMs !== undefined) {
-    config.lobby = config.lobby || {};
-    if (config.lobby.method === undefined &&
-        typeof legacyAuth.postLoginCommand === 'string' &&
-        legacyAuth.postLoginCommand && legacyAuth.postLoginCommand !== '/survival') {
-      config.lobby.method = 'command';
-      if (config.lobby.command === undefined) config.lobby.command = legacyAuth.postLoginCommand;
+  // Strip obsolete lobby/auth keys from older configs so no removed
+  // navigation method can ever come back: lobby -> Survival is the
+  // "/server survival" command ONLY (lobby.enterCommand).
+  if (config.lobby && typeof config.lobby === 'object') {
+    for (const obsolete of ['method', 'itemName', 'menuItemTextRegex',
+        'menuSlot', 'command', 'openTimeoutMs', 'clickDelayMs']) {
+      delete config.lobby[obsolete];
     }
-    if (config.lobby.retryCooldownMs === undefined &&
-        typeof legacyAuth.postLoginCooldownMs === 'number') {
-      config.lobby.retryCooldownMs = legacyAuth.postLoginCooldownMs;
-    }
-    if (config.lobby.delayMs === undefined &&
-        typeof legacyAuth.postLoginDelayMs === 'number') {
-      config.lobby.delayMs = legacyAuth.postLoginDelayMs;
-    }
-    delete legacyAuth.postLoginCommand;
-    delete legacyAuth.postLoginCooldownMs;
-    delete legacyAuth.postLoginDelayMs;
+  }
+  if (config.inventory && typeof config.inventory === 'object') {
+    delete config.inventory.keepCompass;
+  }
+  if (config.serverAuth && typeof config.serverAuth === 'object') {
+    delete config.serverAuth.postLoginCommand;
+    delete config.serverAuth.postLoginCooldownMs;
+    delete config.serverAuth.postLoginDelayMs;
   }
 
   config = deepMerge(DEFAULTS, config);
@@ -590,8 +590,8 @@ function validateConfig(config) {
   for (const [label, value] of [
     ['area.entryToleranceBlocks', area.entryToleranceBlocks],
     ['area.waitingPollMs', area.waitingPollMs],
-    ['lobby.openTimeoutMs', lobby.openTimeoutMs],
-    ['lobby.clickDelayMs', lobby.clickDelayMs],
+    ['lobby.commandWaitMs', lobby.commandWaitMs],
+    ['lobby.retryDelayMs', lobby.retryDelayMs],
     ['lobby.retryCooldownMs', lobby.retryCooldownMs],
     ['lobby.delayMs', lobby.delayMs],
   ]) {
@@ -599,25 +599,12 @@ function validateConfig(config) {
       errors.push(`${label} must be a non-negative number.`);
     }
   }
-  if (!['compass', 'command', 'none'].includes(lobby.method)) {
-    errors.push('lobby.method must be "compass", "command", or "none".');
+  if (lobby.enterCommand !== undefined && typeof lobby.enterCommand !== 'string') {
+    errors.push('lobby.enterCommand must be a string ("/server survival"; "" disables lobby navigation).');
   }
-  if (lobby.method === 'compass') {
-    if (!lobby.itemName) errors.push('lobby.itemName is missing (e.g. "compass").');
-    if (!lobby.menuItemTextRegex && typeof lobby.menuSlot !== 'number') {
-      errors.push('lobby.method "compass" needs lobby.menuItemTextRegex or a numeric lobby.menuSlot.');
-    }
-    if (lobby.menuItemTextRegex) {
-      try { new RegExp(lobby.menuItemTextRegex, 'i'); }
-      catch { errors.push('lobby.menuItemTextRegex is not a valid regex.'); }
-    }
-  }
-  if (lobby.menuSlot !== undefined && lobby.menuSlot !== null &&
-      !(Number.isInteger(lobby.menuSlot) && lobby.menuSlot >= 0)) {
-    errors.push('lobby.menuSlot must be null or a non-negative integer fallback slot number.');
-  }
-  if (lobby.method === 'command' && !lobby.command) {
-    errors.push('lobby.method "command" needs lobby.command (the chat command to send).');
+  if (lobby.commandAttempts !== undefined &&
+      !(Number.isInteger(lobby.commandAttempts) && lobby.commandAttempts >= 1 && lobby.commandAttempts <= 10)) {
+    errors.push('lobby.commandAttempts must be an integer from 1 to 10.');
   }
   if (home.setHomeCommand !== undefined && typeof home.setHomeCommand !== 'string') {
     errors.push('home.setHomeCommand must be a string ("" = do not send one).');
@@ -633,14 +620,16 @@ function validateConfig(config) {
     errors.push('movement.allowSprinting must stay false - the bot walks only and must never sprint (sprinting drains hunger and it cannot be fed inside its loop).');
   }
 
-  // In-game register/login (AuthMe-style). The password must come only
-  // from the MC_SERVER_PASSWORD env var, never from a config file.
-  if (serverAuth.password) {
-    errors.push('serverAuth.password must not be in config - set the MC_SERVER_PASSWORD env var instead (Render dashboard, never GitHub/chat).');
+  // In-game register/login (AuthMe-style). Password: MC_SERVER_PASSWORD
+  // env var wins; serverAuth.password in config.json is the fallback
+  // (private repo). Either source is fine; neither is an error.
+  if (serverAuth.password !== undefined &&
+      typeof serverAuth.password !== 'string') {
+    errors.push('serverAuth.password must be a string.');
   }
   if (serverAuth.enabled) {
-    if (!process.env.MC_SERVER_PASSWORD) {
-      errors.push('serverAuth is enabled but MC_SERVER_PASSWORD env var is not set - refusing to connect. Set it in the Render dashboard (or your shell locally); never put it in GitHub or chat.');
+    if (!resolveServerPassword(config).password) {
+      errors.push('serverAuth is enabled but no password is available - set MC_SERVER_PASSWORD in the Render dashboard or serverAuth.password in config.json. Refusing to connect.');
     }
     if (!serverAuth.registerCommand) errors.push('serverAuth.registerCommand is missing.');
     if (!serverAuth.loginCommand) errors.push('serverAuth.loginCommand is missing.');
@@ -719,7 +708,7 @@ async function runBot(config) {
     `host="${config.server.host}:${config.server.port || 25565}" version="${config.server.version}" ` +
     '(from config.json; env overrides are ignored)');
   log('Account type: OFFLINE / cracked Java Edition (auth="offline", no Microsoft login). ' +
-    'Workflow: first time /register -> straight to lobby (no login); later joins /login -> lobby; then compass -> Survival promptly.');
+    'Workflow: registered account, login-only (/login on login prompt -> lobby; /register only if a register prompt appears); then "/server survival" -> Survival promptly.');
   const bot = mineflayer.createBot({
     host: config.server.host,
     port: config.server.port || 25565,
@@ -800,17 +789,6 @@ async function runBot(config) {
       acceptItemRegex && acceptItemRegex.test(menuItemText(item)));
   }
 
-  // The lobby "Server Selector" GUI may auto-open on arrival in the
-  // lobby (owner-confirmed), or open when the compass is right-clicked.
-  function isServerSelectorWindow(window) {
-    if (!window || !Array.isArray(window.slots)) return false;
-    const title = extractText(window.title);
-    if (/server selector/i.test(title)) return true;
-    const menuSlots = window.slots.slice(0, window.inventoryStart ?? window.slots.length);
-    return menuSlots.some((item) => item && /survival/i.test(menuItemText(item)) &&
-      /selector|click to join/i.test(menuItemText(item)));
-  }
-
   function findAcceptSlot(window) {
     const menuSlots = window.slots.slice(0, window.inventoryStart ?? window.slots.length);
     let textMatch = null;
@@ -883,12 +861,6 @@ async function runBot(config) {
   // Request GUIs are caught and refused, not just expected ones.
   bot.on('windowOpen', (window) => {
     try {
-      // No success chat message may follow register/login (bot is
-      // taken straight to the lobby), so Server Selector opening
-      // after either was sent proves auth success.
-      if (isServerSelectorWindow(window)) {
-        noteAuthSideSignal('Server Selector GUI opened');
-      }
       if (!acceptGuiEnabled) return;
       if (isConfirmRequestWindow(window)) {
         handleConfirmRequestWindow(window)
@@ -927,9 +899,14 @@ async function runBot(config) {
   }
 
   // ---- in-game register/login (AuthMe-style), on EVERY (re)connect ----
-  // Password only from the env var; never logged, never in config/health.
+  // Password from env var if set, else config.json fallback; the value
+  // is never logged and never exposed on the health endpoint.
   const authCfg = config.serverAuth || {};
-  const serverPassword = process.env.MC_SERVER_PASSWORD || '';
+  const resolvedPassword = resolveServerPassword(config);
+  const serverPassword = resolvedPassword.password;
+  if (resolvedPassword.source === 'config') {
+    log('WARNING: in-game password loaded from config.json (serverAuth.password) because MC_SERVER_PASSWORD is not set. Keep the GitHub repo private; setting MC_SERVER_PASSWORD in Render overrides it.');
+  }
   const authEnabled = authCfg.enabled !== false;
   const registerPromptRegex = authCfg.registerPromptRegex ? new RegExp(authCfg.registerPromptRegex, 'i') : null;
   const loginPromptRegex = authCfg.loginPromptRegex ? new RegExp(authCfg.loginPromptRegex, 'i') : null;
@@ -946,6 +923,8 @@ async function runBot(config) {
     sentLogin: false,
     registerSentAt: 0,
     loginSentAt: 0,
+    teleportSeenAt: 0,
+    loginAttempts: 0,
     resolve: null,
     promise: null,
   };
@@ -966,31 +945,64 @@ async function runBot(config) {
     // making the bot spam register/login or burn attempts.
     if (auth.done || auth.failed) return;
     if (kind === 'register' && (auth.sentRegister || auth.sentLogin)) return;
-    if (kind === 'login' && auth.sentLogin) return;
+    // Login: normally once. ONE retry is allowed only if the server
+    // clearly re-asks with a login prompt >=10s later and no failure
+    // message arrived (server allows 3 attempts; we use at most 2).
+    if (kind === 'login' && auth.sentLogin && auth.loginAttempts >= 2) return;
     const template = kind === 'register' ? authCfg.registerCommand : authCfg.loginCommand;
     if (!template || !serverPassword) return;
     if (kind === 'register') { auth.sentRegister = true; auth.registerSentAt = Date.now(); }
-    else { auth.sentLogin = true; auth.loginSentAt = Date.now(); }
-    log(`Sending ${kind} command (password hidden).`);
-    try { bot.chat(fillTemplate(template, { password: serverPassword })); }
+    else { auth.sentLogin = true; auth.loginSentAt = Date.now(); auth.loginAttempts += 1; }
+    log(`Sending ${kind} command (password hidden)${kind === 'login' ? `, attempt ${auth.loginAttempts}/2` : ''}.`);
+    // Exact format "/login <actualpassword>" WITHOUT angle brackets:
+    // the < > in the server prompt are placeholders, never typed.
+    // Defensively strip brackets around the placeholder and collapse
+    // extra spaces so a config typo cannot break login.
+    const cleanTemplate = template.replace(/<\s*\{password\}\s*>/g, '{password}').replace(/\s+/g, ' ').trim();
+    try { bot.chat(fillTemplate(cleanTemplate, { password: serverPassword })); }
     catch { /* not fully connected yet; fallback/timeout will handle it */ }
     if (kind === 'register') {
       log('Registration sent; first time goes straight to the lobby - no login will be sent unless a login prompt appears.');
     }
   }
 
+  // Lobby-compass PRESENCE is only a login-success / still-in-lobby
+  // signal. The compass is never equipped, right-clicked, or used.
+  function hasLobbyCompass() {
+    try {
+      return !!(bot.inventory && bot.inventory.items().some((i) => i.name === 'compass'));
+    } catch { return false; }
+  }
+  // Counts server teleports/respawns; lobby navigation watches this
+  // to tell whether "/server survival" actually moved the bot.
+  let relocationSeq = 0;
+
   // Auth-success side signals: FIRST registration takes the bot
   // straight to the lobby (NO /login that session), and later
   // /login does the same; there may be NO success chat message.
-  // So once register OR login has actually been sent, any of these
-  // proves we reached the lobby: compass in inventory, teleport/
-  // respawn (forcedMove/respawn), or Server Selector GUI opening.
-  // Then Survival navigation must happen promptly (well within
-  // the ~60s authorization window that previously expired).
-  function noteAuthSideSignal(how) {
+  // So once register OR login has actually been sent, a lobby
+  // compass appearing in inventory (presence only - it is never
+  // equipped or clicked), a success message, or spawning inside the
+  // farm proves we reached the lobby. Then "/server survival" is
+  // sent promptly.
+  function noteAuthSideSignal(how, strong = true) {
     if (!authEnabled || auth.done || auth.failed) return;
     if (!auth.sentRegister && !auth.sentLogin) return;
-    markAuthDone(how);
+    if (strong) { markAuthDone(how); return; }
+    // WEAK signal (forcedMove/respawn): the auth limbo itself
+    // teleports the bot the instant /login is sent, BEFORE the
+    // password is checked and before any compass is given. Counting
+    // that as "login complete" stopped the lobby-signal poll and
+    // sent "/server survival" into the limbo, where it did nothing
+    // until "Authorization time is up". So: only accept a teleport
+    // as proof if lobby evidence is already present; otherwise keep
+    // polling for the lobby compass / success message.
+    if (!auth.teleportSeenAt) {
+      auth.teleportSeenAt = Date.now();
+      log(`Teleport seen after register/login (${how}); waiting for lobby compass/success signal before treating login as complete.`);
+    }
+    if (hasLobbyCompass()) markAuthDone('lobby compass present after teleport');
+    else if (typeof insideFarmArea === 'function' && insideFarmArea()) markAuthDone('spawned inside farm area after teleport');
   }
 
   function handleAuthMessage(message) {
@@ -1001,9 +1013,9 @@ async function runBot(config) {
         authFailureRegex.test(message)) {
       // Wrong-password style failure. Only 3 attempts exist, so do NOT
       // retry: disconnect and let the 5-minute reconnect cycle try a
-      // fresh session. Check MC_SERVER_PASSWORD if this repeats.
+      // fresh session. Check the configured password if this repeats.
       auth.failed = true;
-        log('Server rejected the register/login attempt. Not retrying (only 3 attempts allowed); disconnecting so the reconnect loop retries. If this repeats, check the MC_SERVER_PASSWORD env var.');
+        log('Server rejected the register/login attempt. Not retrying (only 3 attempts allowed); disconnecting so the reconnect loop retries. If this repeats, check the configured password (MC_SERVER_PASSWORD env var, else serverAuth.password in config.json).');
       auth.resolve(false);
       return;
     }
@@ -1024,7 +1036,11 @@ async function runBot(config) {
       return;
     }
     if (loginPromptRegex && loginPromptRegex.test(message)) {
-      sendAuthCommand('login');
+      if (!auth.sentLogin) sendAuthCommand('login');
+      else if (auth.loginAttempts < 2 && Date.now() - auth.loginSentAt >= 10000) {
+        log('Server re-asked for login 10s+ after first attempt with no failure message; retrying login once.');
+        sendAuthCommand('login');
+      }
     }
   }
 
@@ -1040,16 +1056,18 @@ async function runBot(config) {
       }
     }, authCfg.promptWaitMs ?? 5000);
     // Poll for the lobby compass appearing after register OR login
-    // was sent (side signal; see noteAuthSideSignal). 1s grace
-    // avoids mistaking a pre-auth compass for success.
-    const compassName = (config.lobby || {}).itemName || 'compass';
+    // was sent (presence is a login-success signal only; the compass
+    // is never equipped/clicked). 1s grace avoids mistaking a
+    // pre-auth compass for success.
     const compassTimer = setInterval(() => {
       try {
         if (!alive() || auth.done || auth.failed) return;
         const sentAt = Math.max(auth.registerSentAt || 0, auth.loginSentAt || 0);
         if (!sentAt || Date.now() - sentAt < 1000) return;
-        if (bot.inventory && bot.inventory.items().some((i) => i.name === compassName)) {
+        if (hasLobbyCompass()) {
           noteAuthSideSignal('lobby compass appeared in inventory');
+        } else if (typeof insideFarmArea === 'function' && insideFarmArea()) {
+          noteAuthSideSignal('inside farm area');
         }
       } catch { /* inventory not ready yet; keep polling */ }
     }, 500);
@@ -1109,12 +1127,13 @@ async function runBot(config) {
   // Death/respawn or a server teleport can dump the bot back in the
   // lobby or the Survival lobby mid-work. Stop moving, wake any AFK
   // wait, and let the main loop's farm-area gate pause work, redo the
-  // compass-menu lobby navigation, and wait for a whitelisted TP again.
+  // "/server survival" lobby navigation, and wait for a whitelisted TP again.
   function onRelocated(how) {
+    relocationSeq += 1;
     // A respawn/teleport into the lobby after register OR login
     // was sent is an auth-success side signal (first registration
     // goes straight to the lobby, no login needed).
-    if (how === 'respawn') noteAuthSideSignal('respawn/teleport after register/login');
+    if (how === 'respawn') noteAuthSideSignal('respawn/teleport after register/login', false);
     log(`Bot relocated (${how}); work pauses until it is back inside the farm area.`);
     try { bot.pathfinder.setGoal(null); } catch { /* ignore */ }
     try { bot.clearControlStates(); } catch { /* ignore */ }
@@ -1130,7 +1149,8 @@ async function runBot(config) {
   bot.on('respawn', () => onRelocated('respawn'));
   bot.on('death', () => onRelocated('death'));
   bot.on('forcedMove', () => {
-    noteAuthSideSignal('teleport (forcedMove) after register/login');
+    relocationSeq += 1;
+    noteAuthSideSignal('teleport (forcedMove) after register/login', false);
     if (wakeUp) wakeUp();
   });
 
@@ -1163,7 +1183,7 @@ async function runBot(config) {
     const loggedIn = await waitForServerAuth();
     if (!loggedIn || !alive()) return;
 
-    // Enter Survival via lobby compass/Server Selector (unless a
+    // Enter Survival via "/server survival" (unless a
     // reconnect left the bot already inside the farm). After the
     // first setup it spawns at the farm automatically (last location
     // persists); the main loop's area gate waits for a whitelisted
@@ -1187,7 +1207,7 @@ async function runBot(config) {
     superviseMainLoop().catch((err) => log('Main loop supervisor error:', err.message));
   });
 
-  // ---- farm-area gate: compass menu -> Survival lobby -> TP -> work ----
+  // ---- farm-area gate: /server survival -> Survival -> TP -> work ----
   let lastLobbyNavAttemptAt = 0;
   let lobbyNavSucceededAt = 0;
   let lobbyNavInProgress = false;
@@ -1213,14 +1233,14 @@ async function runBot(config) {
     return distanceToAfk() <= (config.area.entryToleranceBlocks ?? 64);
   }
 
-  // ---- lobby navigation: compass right-click -> Survival menu item ----
-  // Confirmed flow: after login the bot holds a compass in the lobby;
-  // right-clicking it opens a menu GUI, and clicking the Survival
-  // option takes it to the Survival lobby to wait for a whitelisted TP.
+  // ---- lobby navigation: "/server survival" command ONLY ----
+  // Owner-confirmed: lobby -> Survival is done with the command
+  // "/server survival" (lobby.enterCommand). No compass is equipped
+  // or right-clicked and no Server Selector GUI is clicked; compass
+  // presence is only a still-in-lobby signal.
   const lobbyCfg = config.lobby || {};
-  const menuItemRegex = lobbyCfg.menuItemTextRegex
-    ? new RegExp(lobbyCfg.menuItemTextRegex, 'i') : null;
 
+  // Readable-text helpers for GUI items (shop steps, TP confirm GUI).
   function stripColourCodes(text) {
     return String(text).replace(/§[0-9a-fk-or]/gi, '');
   }
@@ -1270,134 +1290,88 @@ async function runBot(config) {
     return parts.filter(Boolean).join(' ').trim();
   }
 
-  // Navigate lobby -> Survival lobby. Skipped inside the farm, while a
-  // navigation is already running, during the failure-retry cooldown,
-  // and for a while after a successful click (the bot is then in the
-  // Survival lobby waiting for TP, so re-clicking would be spam; if it
-  // is still outside after that window, navigation is retried in case
-  // it ended up back in the main lobby). Returns true on success.
-  async function navigateLobby(reason) {
-    const method = lobbyCfg.method || 'compass';
-    if (method === 'none' || insideFarmArea() || lobbyNavInProgress || !alive()) return false;
-    const cooldown = lobbyCfg.retryCooldownMs ?? 60000;
+  // Navigate lobby -> Survival by command. Skipped inside the farm,
+  // while a navigation is already running, during the failure-retry
+  // cooldown, and for a while after a successful transfer (the bot
+  // is then in Survival waiting for TP, so re-sending would be spam;
+  // if it is still outside after that window, navigation is retried
+  // in case it ended up back in the main lobby). Each round sends
+  // the command up to lobby.commandAttempts times, waiting
+  // lobby.commandWaitMs after each send for a teleport/world change
+  // (or the lobby compass disappearing / landing inside the farm).
+  // Returns true on success.
+  async function navigateLobby(reason, opts = {}) {
+    const command = typeof lobbyCfg.enterCommand === 'string'
+      ? lobbyCfg.enterCommand.trim() : '/server survival';
+    if (!command || insideFarmArea() || lobbyNavInProgress || !alive()) {
+      if (!command) log(`Lobby navigation (${reason}): lobby.enterCommand is empty; navigation disabled.`);
+      return false;
+    }
+    const cooldown = lobbyCfg.retryCooldownMs ?? 10000;
     const now = Date.now();
     if (lobbyNavSucceededAt && now - lobbyNavSucceededAt < Math.max(cooldown, 300000)) return false;
-    if (now - lastLobbyNavAttemptAt < cooldown) return false;
+    if (!opts.urgent && now - lastLobbyNavAttemptAt < cooldown) return false;
     lastLobbyNavAttemptAt = now;
     lobbyNavInProgress = true;
     try {
-      if (method === 'command') {
-        if (!lobbyCfg.command) return false;
-        log(`Lobby navigation (${reason}): sending configured command.`);
-        bot.chat(lobbyCfg.command);
-        lobbyNavSucceededAt = Date.now();
-        return true;
+      const attempts = lobbyCfg.commandAttempts ?? 3;
+      const waitMs = lobbyCfg.commandWaitMs ?? 7000;
+      const retryDelayMs = lobbyCfg.retryDelayMs ?? 3000;
+      for (let attempt = 1; attempt <= attempts && alive() && !insideFarmArea(); attempt++) {
+        const seqBefore = relocationSeq;
+        const compassBefore = hasLobbyCompass();
+        const dimensionBefore = bot.game && bot.game.dimension;
+        const posBefore = botPosition();
+        log(`Lobby navigation (${reason}): sending "${command}" (attempt ${attempt}/${attempts}); ` +
+          `lobby compass ${compassBefore ? 'present' : 'not present'}, waiting ${Math.round(waitMs / 1000)}s for teleport...`);
+        try { bot.chat(command); } catch (err) {
+          log(`Lobby navigation (${reason}): could not send "${command}" (${err.message}).`);
+        }
+        const deadline = Date.now() + waitMs;
+        let movedHow = '';
+        while (alive() && Date.now() < deadline) {
+          if (insideFarmArea()) { movedHow = 'landed inside the farm area'; break; }
+          if (relocationSeq !== seqBefore) { movedHow = 'teleport/respawn seen'; break; }
+          if (dimensionBefore && bot.game && bot.game.dimension &&
+              bot.game.dimension !== dimensionBefore) { movedHow = 'world/dimension changed'; break; }
+          if (compassBefore && !hasLobbyCompass()) { movedHow = 'lobby compass gone'; break; }
+          await sleep(250);
+        }
+        if (!movedHow && insideFarmArea()) movedHow = 'landed inside the farm area';
+        if (movedHow) {
+          // Let the spawn settle, then confirm where we landed. A
+          // teleport that lands back in the lobby (compass still
+          // present, outside the farm) does not count as success.
+          await sleep(1000);
+          if (insideFarmArea() || !hasLobbyCompass()) {
+            lobbyNavSucceededAt = Date.now();
+            log(`Lobby navigation (${reason}): "${command}" worked (${movedHow}); ` +
+              (insideFarmArea() ? 'inside the farm area.' : 'in Survival, waiting for a whitelisted TP.'));
+            return true;
+          }
+          log(`Lobby navigation (${reason}): teleport seen but lobby compass still present; still in lobby.`);
+        } else {
+          const pos = botPosition();
+          const moved = pos && posBefore
+            ? Math.hypot(pos.x - posBefore.x, pos.y - posBefore.y, pos.z - posBefore.z) : 0;
+          log(`Lobby navigation (${reason}): no teleport within ${Math.round(waitMs / 1000)}s after "${command}" ` +
+            `(attempt ${attempt}/${attempts}); lobby compass ${hasLobbyCompass() ? 'still present' : 'not present'}, ` +
+            `position moved ${moved.toFixed(1)} blocks.`);
+        }
+        if (attempt < attempts && alive() && !insideFarmArea()) {
+          log(`Lobby navigation (${reason}): retrying "${command}" in ${Math.round(retryDelayMs / 1000)}s...`);
+          await sleep(retryDelayMs);
+        }
       }
-      return await navigateLobbyCompass(reason);
+      if (insideFarmArea()) { lobbyNavSucceededAt = Date.now(); return true; }
+      log(`Lobby navigation (${reason}): "${command}" did not move the bot out of the lobby; will retry after cooldown.`);
+      return false;
     } catch (err) {
       log(`Lobby navigation (${reason}) failed: ${err.message}; will retry after cooldown.`);
       return false;
     } finally {
       lobbyNavInProgress = false;
     }
-  }
-
-  async function navigateLobbyCompass(reason) {
-    const itemName = lobbyCfg.itemName || 'compass';
-    // The Server Selector may already be open (it can auto-open on
-    // lobby arrival): click the Survival item in THAT window instead
-    // of right-clicking the compass again (no double-clicking; the
-    // lobbyNavInProgress guard in navigateLobby also prevents two
-    // navigations running at once).
-    let window = null;
-    if (bot.currentWindow && isServerSelectorWindow(bot.currentWindow)) {
-      window = bot.currentWindow;
-      log(`Lobby navigation (${reason}): Server Selector already open; using it directly.`);
-    }
-    if (!window) {
-    // The compass sits in hotbar slot 0 (inventory slot 36); prefer
-    // that one if several compasses are carried.
-    const compasses = bot.inventory.items().filter((i) => i.name === itemName);
-    const compass = compasses.find((i) => i.slot === 36) || compasses[0];
-    if (!compass) {
-      log(`Lobby navigation (${reason}): no "${itemName}" in inventory; staying in waiting state and retrying after cooldown.`);
-      return false;
-    }
-    await bot.equip(compass, 'hand');
-    await sleep(300);
-    if (insideFarmArea() || !alive()) return false;
-
-    // Right-click the compass and wait for the menu GUI to open.
-    const openTimeoutMs = lobbyCfg.openTimeoutMs ?? 10000;
-    window = await new Promise((resolve) => {
-      const timer = setTimeout(() => { bot.removeListener('windowOpen', onOpen); resolve(null); }, openTimeoutMs);
-      function onOpen(w) { clearTimeout(timer); resolve(w); }
-      bot.once('windowOpen', onOpen);
-      try { bot.activateItem(); } catch { /* timeout path logs it */ }
-    });
-    }
-    // Selector may have auto-opened while we waited/right-clicked.
-    if (!window && bot.currentWindow && isServerSelectorWindow(bot.currentWindow)) {
-      window = bot.currentWindow;
-    }
-    if (!window) {
-      log(`Lobby navigation (${reason}): menu GUI did not open within ${Math.round(openTimeoutMs / 1000)}s after right-clicking the ${itemName}; retrying after cooldown.`);
-      return false;
-    }
-
-    // Click the Survival item. A submenu may open instead of a
-    // teleport, so re-scan a new window a couple of times.
-    for (let depth = 0; depth < 3 && window; depth++) {
-      if (insideFarmArea() || !alive()) {
-        if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
-        return false;
-      }
-      const menuSlots = window.slots.slice(0, window.inventoryStart ?? window.slots.length);
-      let slot = null;
-      let clickedName = '';
-      // Name/lore match is PRIMARY (SURVIVAL grass block); the
-      // configured menuSlot (default 12) is only a fallback for the
-      // first menu window if no readable name matches.
-      if (menuItemRegex) {
-        for (let i = 0; i < menuSlots.length; i++) {
-          const text = menuItemText(menuSlots[i]);
-          if (text && menuItemRegex.test(text)) { slot = i; clickedName = text; break; }
-        }
-      }
-      if (slot === null && depth === 0 && Number.isInteger(lobbyCfg.menuSlot) &&
-          menuSlots[lobbyCfg.menuSlot]) {
-        slot = lobbyCfg.menuSlot;
-        clickedName = menuItemText(menuSlots[slot]) || menuSlots[slot].name || 'fallback slot';
-        log(`Lobby navigation (${reason}): no name match; using fallback slot ${slot}.`);
-      }
-      if (slot === null) {
-        const seen = menuSlots.map((i) => menuItemText(i)).filter(Boolean);
-        log(`Lobby navigation (${reason}): no menu item matched /${lobbyCfg.menuItemTextRegex}/i. Menu items seen: ${seen.join(' | ') || '(none readable)'} - send a screenshot of the compass menu to tune lobby.menuItemTextRegex/menuSlot. Retrying after cooldown.`);
-        if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
-        return false;
-      }
-      log(`Lobby navigation (${reason}): clicking menu slot ${slot} ("${clickedName.split('\n')[0].slice(0, 80)}").`);
-      await bot.clickWindow(slot, 0, 0);
-      await sleep(lobbyCfg.clickDelayMs ?? 800);
-      if (!bot.currentWindow) {
-        lobbyNavSucceededAt = Date.now();
-        log('Lobby navigation: menu closed after click; assuming Survival lobby, waiting for whitelisted TP.');
-        return true;
-      }
-      if (bot.currentWindow === window) {
-        // Same menu still open: click may not have registered, or the
-        // server kept it open. Close it and treat navigation as done;
-        // the waiting loop retries if the bot is still outside later.
-        bot.closeWindow(bot.currentWindow);
-        lobbyNavSucceededAt = Date.now();
-        log('Lobby navigation: menu stayed open after click; closed it and waiting for whitelisted TP.');
-        return true;
-      }
-      window = bot.currentWindow; // submenu opened; scan it next
-    }
-    if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
-    lobbyNavSucceededAt = Date.now();
-    return true;
   }
 
   // Record the current spot as the home site / AFK spot. Only called
@@ -1446,21 +1420,26 @@ async function runBot(config) {
     markHomeSetupComplete('/sethome sent at first TP arrival');
   }
 
-  // ---- enter Survival: NO home command is ever sent ----
-  // Owner-confirmed flow: first time only, lobby -> compass ->
-  // Survival -> whitelisted TP to the farm. After that, on EVERY
-  // reconnect/restart: login -> lobby -> compass/Server Selector ->
+  // ---- enter Survival: "/server survival" ONLY, no home command ----
+  // Owner-confirmed flow: lobby -> "/server survival" -> Survival ->
+  // whitelisted TP to the farm (first time). After that, on EVERY
+  // reconnect/restart: login -> lobby -> "/server survival" ->
   // Survival, and the bot automatically spawns at the farm because
   // its last location persists. So there is deliberately no /home
-  // (or /home 1) return attempt and no confirmation-box handling.
-  // After entering Survival the position is checked: inside the
-  // farm area means start work; outside (first run, or something
-  // moved it) means wait for a whitelisted TP, as before.
+  // (or /home 1) return attempt. After entering Survival the
+  // position is checked: inside the farm area means start work;
+  // outside (first run, or something moved it) means wait for a
+  // whitelisted TP, as before.
   async function enterSurvival(reason) {
     if (insideFarmArea() || !alive()) return true;
-    await navigateLobby(reason);
+    log(`Enter Survival (${reason}): lobby -> Survival via command...`);
+    const navOk = await navigateLobby(reason, { urgent: true });
+    if (!navOk && !insideFarmArea()) {
+      log('Enter Survival: command navigation did not succeed this round; main loop gate keeps retrying after cooldown.');
+      return false;
+    }
     // Give the Survival spawn a few seconds to land, then check.
-    const deadline = Date.now() + 15000;
+    const deadline = Date.now() + 5000;
     while (alive() && Date.now() < deadline && !insideFarmArea()) {
       await sleep(500);
     }
@@ -1517,9 +1496,9 @@ async function runBot(config) {
           lastWaitingLogAt = Date.now();
           log('Outside the farm area; waiting for a whitelisted TP request to accept.');
         }
-        // No home command: (re)enter Survival via compass/Server
-        // Selector (cooldown-guarded); spawning at the farm means
-        // work resumes, otherwise keep waiting for a whitelisted TP.
+        // No home command: (re)enter Survival via "/server survival"
+        // (cooldown-guarded); spawning at the farm means work
+        // resumes, otherwise keep waiting for a whitelisted TP.
         await navigateLobby('outside farm area');
       }
       await sleep(config.area.waitingPollMs ?? 2000);
@@ -1543,23 +1522,21 @@ async function runBot(config) {
   }
 
   // STRICT: inventory must contain ONLY the farm item (bone), so all
-  // 36 slots can hold stacks. The compass exists only in the lobby
-  // and never enters the Survival world, so nothing is kept by
-  // default (keepCompass: false, keepItems: []): anything else found
-  // at the farm - compass included - is thrown away, then the bot
-  // steps away so it does not pick it back up. Runs every cycle,
-  // before buying and before depositing.
+  // 36 slots can hold stacks. Nothing is kept by default
+  // (keepItems: []): anything else found at the farm - a lobby
+  // compass included - is thrown away, then the bot steps away so
+  // it does not pick it back up. Runs every cycle, before buying
+  // and before depositing.
   async function cleanInventory() {
     const invCfg = config.inventory || {};
     if (invCfg.dropNonItemItems === false) return 0;
     assertInsideForWork();
     const keep = new Set(invCfg.keepItems || []);
-    if (invCfg.keepCompass === true) keep.add((config.lobby || {}).itemName || 'compass');
     const junk = bot.inventory.items()
       .filter((i) => i.name !== config.item.name && !keep.has(i.name));
     if (junk.length === 0) return 0;
     log(`Inventory cleanup: throwing away ${junk.map((i) => `${i.count}x ${i.name}`).join(', ')} ` +
-      `(only ${config.item.name} may stay${invCfg.keepCompass === true ? ', plus the compass' : ''}).`);
+      `(only ${config.item.name} may stay).`);
     let dropped = 0;
     for (const item of junk) {
       if (!alive()) break;
@@ -2517,7 +2494,7 @@ async function main() {
     setStatus('config-error', errors[0]);
     log('Refusing to connect - config is not ready:');
     for (const e of errors) log(' -', e);
-    log('Check config.json (shipped filled-in) and the MC_SERVER_PASSWORD env var. See README.md.');
+    log('Check config.json (shipped filled-in) and the password source (MC_SERVER_PASSWORD env var or serverAuth.password). See README.md.');
     log('Health server stays up so the service does not crash-loop.');
     return;
   }
